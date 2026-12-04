@@ -1,0 +1,101 @@
+"""Command-line entry point: run the decode + fault-detection pipeline directly
+against a DBC file and a log file, with no database or API required.
+
+Usage:
+    python -m can_analyzer.cli analyze --dbc path/to.dbc --log path/to.log \\
+        [--format auto|candump|csv] [--bitrate 500000] [--window 1.0] \\
+        [--missing-timeout-factor 3.0] [--json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from can_analyzer.services.dbc_service import DbcParseError, load_dbc
+from can_analyzer.services.fault_detection import run_analysis
+from can_analyzer.services.log_parser import LogParseError, parse_log
+from can_analyzer.services.reporting import build_summary, render_text_report
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="can-analyzer", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    analyze = sub.add_parser("analyze", help="decode a log against a DBC and report faults")
+    analyze.add_argument("--dbc", required=True, help="path to the .dbc file")
+    analyze.add_argument("--log", required=True, help="path to the CAN log file")
+    analyze.add_argument(
+        "--format", default="auto", choices=["auto", "candump", "csv"], help="log file format"
+    )
+    analyze.add_argument("--bitrate", type=int, default=500_000, help="nominal bus bitrate (bps)")
+    analyze.add_argument("--window", type=float, default=1.0, help="bus-load window size (s)")
+    analyze.add_argument(
+        "--missing-timeout-factor",
+        type=float,
+        default=3.0,
+        dest="missing_timeout_factor",
+        help="flag a periodic message as missing after factor x its nominal period of silence",
+    )
+    analyze.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    return parser
+
+
+def _cmd_analyze(args: argparse.Namespace) -> int:
+    try:
+        with open(args.dbc, encoding="utf-8") as fh:
+            db = load_dbc(fh.read())
+    except (OSError, DbcParseError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        with open(args.log, encoding="utf-8") as fh:
+            frames = parse_log(fh.read(), fmt=args.format)
+    except (OSError, LogParseError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    result = run_analysis(
+        db,
+        frames,
+        bitrate_bps=args.bitrate,
+        missing_timeout_factor=args.missing_timeout_factor,
+        window_s=args.window,
+    )
+
+    if args.json:
+        payload = build_summary(result)
+        payload["findings"] = [
+            {
+                "timestamp_s": f.timestamp_s,
+                "severity": f.severity,
+                "category": f.category,
+                "can_id": f.can_id,
+                "message_name": f.message_name,
+                "signal_name": f.signal_name,
+                "description": f.description,
+                "details": f.details,
+            }
+            for f in result.findings
+        ]
+        print(json.dumps(payload, indent=2))
+    else:
+        print(render_text_report(result))
+
+    has_critical = any(f.severity == "critical" for f in result.findings)
+    return 1 if has_critical else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "analyze":
+        return _cmd_analyze(args)
+    parser.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

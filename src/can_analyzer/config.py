@@ -1,0 +1,28 @@
+"""Application settings loaded from environment variables (12-factor style)."""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_env: str = "development"
+    log_level: str = "INFO"
+    api_key: str = Field(default="dev-insecure-key", min_length=8)
+    database_url: str = "sqlite:///./dev.db"
+
+    # Nominal bus bitrate used for bus-load calculations unless a run overrides it.
+    bus_bitrate_bps: int = Field(default=500_000, gt=0)
+    # A periodic message is flagged "missing" once its silence exceeds
+    # factor * nominal_cycle_time without a new frame.
+    missing_msg_timeout_factor: float = Field(default=3.0, gt=1.0)
+    # Width of the sliding window used for bus-load time-series samples.
+    bus_load_window_s: float = Field(default=1.0, gt=0.0)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,82 @@
+VERSION ""
+
+
+NS_ :
+    NS_DESC_
+    CM_
+    BA_DEF_
+    BA_
+    VAL_
+    CAT_DEF_
+    CAT_
+    FILTER
+    BA_DEF_DEF_
+    EV_DATA_
+    ENVVAR_DATA_
+    SGTYPE_
+    SGTYPE_VAL_
+    BA_DEF_SGTYPE_
+    BA_SGTYPE_
+    SIG_TYPE_REF_
+    VAL_TABLE_
+    SIG_GROUP_
+    SIG_VALTYPE_
+    SIGTYPE_VALTYPE_
+    BO_TX_BU_
+    BA_DEF_REL_
+    BA_REL_
+    BA_DEF_DEF_REL_
+    BU_SG_REL_
+    BU_EV_REL_
+    BU_BO_REL_
+    SG_MUL_VAL_
+
+BS_:
+
+BU_: PCM TCM BCM ABS GATEWAY
+
+BO_ 256 ENGINE_DATA: 8 PCM
+ SG_ EngineRPM : 0|16@1+ (0.25,0) [0|8000] "rpm" GATEWAY
+ SG_ CoolantTemp : 16|8@1+ (1,-40) [-40|150] "degC" GATEWAY
+ SG_ ThrottlePosition : 24|8@1+ (0.4,0) [0|100] "%" GATEWAY
+
+BO_ 257 VEHICLE_SPEED: 8 ABS
+ SG_ VehicleSpeed : 0|16@1+ (0.01,0) [0|250] "km/h" GATEWAY
+ SG_ WheelSpeedFL : 16|16@1+ (0.01,0) [0|250] "km/h" GATEWAY
+
+BO_ 258 BATTERY_STATUS: 8 BCM
+ SG_ BatteryVoltage : 0|16@1+ (0.001,0) [0|16] "V" GATEWAY
+ SG_ BatteryCurrent : 16|16@1- (0.1,0) [-100|100] "A" GATEWAY
+
+BO_ 259 DOOR_STATUS: 2 BCM
+ SG_ DoorFL : 0|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ DoorFR : 1|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ DoorRL : 2|1@1+ (1,0) [0|1] "" GATEWAY
+ SG_ DoorRR : 3|1@1+ (1,0) [0|1] "" GATEWAY
+
+BO_ 260 BRAKE_PEDAL: 2 ABS
+ SG_ BrakePosition : 0|8@1+ (0.4,0) [0|100] "%" GATEWAY
+
+BO_ 261 TRANSMISSION: 4 TCM
+ SG_ GearPosition : 0|8@1+ (1,0) [0|8] "" GATEWAY
+ SG_ OutputShaftSpeed : 8|16@1+ (1,0) [0|8000] "rpm" GATEWAY
+
+BO_ 262 AMBIENT_TEMP: 1 BCM
+ SG_ AmbientTemp : 0|8@1- (1,-40) [-40|85] "degC" GATEWAY
+
+BO_ 496 SAFETY_STATUS: 3 GATEWAY
+ SG_ SafetyFlags : 0|8@1+ (1,0) [0|255] "" PCM,TCM,BCM,ABS
+ SG_ Counter : 8|4@1+ (1,0) [0|15] "" PCM,TCM,BCM,ABS
+ SG_ Checksum : 16|8@1+ (1,0) [0|255] "" PCM,TCM,BCM,ABS
+
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 1000000;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+
+BA_ "GenMsgCycleTime" BO_ 256 100;
+BA_ "GenMsgCycleTime" BO_ 257 100;
+BA_ "GenMsgCycleTime" BO_ 258 500;
+BA_ "GenMsgCycleTime" BO_ 259 200;
+BA_ "GenMsgCycleTime" BO_ 260 50;
+BA_ "GenMsgCycleTime" BO_ 261 100;
+BA_ "GenMsgCycleTime" BO_ 262 1000;
+BA_ "GenMsgCycleTime" BO_ 496 100;
