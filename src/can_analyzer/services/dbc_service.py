@@ -19,9 +19,12 @@ def load_dbc(content: str) -> Database:
     into a clean 4xx / usage error instead of a raw traceback.
     """
     try:
-        return cantools.database.load_string(content, database_format="dbc")
+        db = cantools.database.load_string(content, database_format="dbc")
     except Exception as exc:  # cantools raises several distinct exception types
         raise DbcParseError(f"failed to parse DBC file: {exc}") from None
+    if not isinstance(db, Database):
+        raise DbcParseError("failed to parse DBC file: not a CAN database")
+    return db
 
 
 def message_by_frame_id(db: Database, can_id: int) -> Message | None:
