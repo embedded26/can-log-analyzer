@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from can_analyzer.db.models import DbcFile
 from can_analyzer.db.session import get_db
-from can_analyzer.schemas import DbcDetailOut, DbcOut
+from can_analyzer.schemas import DbcDetailOut, DbcOut, MessageCatalogOut
 from can_analyzer.services.dbc_service import DbcParseError, describe_messages, load_dbc
 
 router = APIRouter(prefix="/api/v1/dbc", tags=["dbc"])
@@ -59,5 +59,5 @@ def get_dbc_file(dbc_id: int, db: Session = Depends(get_db)):
         filename=record.filename,
         message_count=record.message_count,
         uploaded_at=record.uploaded_at,
-        messages=describe_messages(parsed),
+        messages=[MessageCatalogOut.model_validate(m) for m in describe_messages(parsed)],
     )

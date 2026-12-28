@@ -101,7 +101,7 @@ database (ER diagram), API, deployment, testing, security and runbook, plus ADRs
 
 ## Tech stack
 
-Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, cantools, Docker, GitHub
+Python 3.13, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, cantools, Docker, GitHub
 Actions, pytest, ruff.
 
 ## License

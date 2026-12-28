@@ -50,6 +50,8 @@ def decode_frame(db: Database, frame: RawFrame) -> DecodeResult:
         )
     except Exception:
         decoded = {}
+    if not isinstance(decoded, dict):  # container messages decode to a list
+        decoded = {}
 
     signal_defs = {sig.name: sig for sig in message.signals}
     for name, value in decoded.items():
