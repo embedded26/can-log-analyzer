@@ -11,12 +11,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
+from collections.abc import Callable
 
+from can_analyzer.services.bus_load import TooManyWindowsError
 from can_analyzer.services.dbc_service import DbcParseError, load_dbc
 from can_analyzer.services.fault_detection import run_analysis
 from can_analyzer.services.log_parser import LogParseError, parse_log
 from can_analyzer.services.reporting import build_summary, render_text_report
+
+
+def _number_above(minimum: float, convert: Callable[[str], float]) -> Callable[[str], float]:
+    def parse(text: str) -> float:
+        value = convert(text)
+        if not math.isfinite(value) or value <= minimum:
+            raise argparse.ArgumentTypeError(f"must be a number above {minimum:g}")
+        return value
+
+    return parse
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -29,11 +42,18 @@ def _build_parser() -> argparse.ArgumentParser:
     analyze.add_argument(
         "--format", default="auto", choices=["auto", "candump", "csv"], help="log file format"
     )
-    analyze.add_argument("--bitrate", type=int, default=500_000, help="nominal bus bitrate (bps)")
-    analyze.add_argument("--window", type=float, default=1.0, help="bus-load window size (s)")
+    analyze.add_argument(
+        "--bitrate",
+        type=_number_above(0, int),
+        default=500_000,
+        help="nominal bus bitrate (bps)",
+    )
+    analyze.add_argument(
+        "--window", type=_number_above(0, float), default=1.0, help="bus-load window size (s)"
+    )
     analyze.add_argument(
         "--missing-timeout-factor",
-        type=float,
+        type=_number_above(1, float),
         default=3.0,
         dest="missing_timeout_factor",
         help="flag a periodic message as missing after factor x its nominal period of silence",
@@ -46,24 +66,29 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     try:
         with open(args.dbc, encoding="utf-8") as fh:
             db = load_dbc(fh.read())
-    except (OSError, DbcParseError) as exc:
+    except (OSError, UnicodeDecodeError, DbcParseError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
     try:
         with open(args.log, encoding="utf-8") as fh:
-            frames = parse_log(fh.read(), fmt=args.format)
-    except (OSError, LogParseError) as exc:
+            parsed = parse_log(fh.read(), fmt=args.format)
+    except (OSError, UnicodeDecodeError, LogParseError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    result = run_analysis(
-        db,
-        frames,
-        bitrate_bps=args.bitrate,
-        missing_timeout_factor=args.missing_timeout_factor,
-        window_s=args.window,
-    )
+    try:
+        result = run_analysis(
+            db,
+            parsed.frames,
+            bitrate_bps=args.bitrate,
+            missing_timeout_factor=args.missing_timeout_factor,
+            window_s=args.window,
+        )
+    except TooManyWindowsError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    result.skipped_lines = dict(parsed.skipped)
 
     if args.json:
         payload = build_summary(result)

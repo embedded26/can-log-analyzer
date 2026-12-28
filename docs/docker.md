@@ -47,6 +47,7 @@ within the request that uploads it.
 | `POSTGRES_USER/PASSWORD/DB` | - | Database credentials |
 | `DATABASE_URL` | built in compose | SQLAlchemy URL |
 | `BUS_BITRATE_BPS` | 500000 | Default nominal bus bitrate for bus-load calculations |
+| `MAX_UPLOAD_MB` | 10 | Largest accepted DBC or log file; analysing a log takes about 50 times its size in memory |
 | `MISSING_MSG_TIMEOUT_FACTOR` | 3.0 | Default silence multiple of nominal period before a message is flagged missing |
 
 `./entry.sh setup` (or `up`) copies `.env.example` to `.env` and replaces placeholder

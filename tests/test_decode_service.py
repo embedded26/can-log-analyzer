@@ -54,3 +54,10 @@ def test_decode_frame_flags_out_of_range_signal(sample_dbc_text):
 
     coolant = next(s for s in result.signals if s.name == "CoolantTemp")
     assert coolant.out_of_range is True
+
+
+def test_extended_frame_does_not_match_a_standard_message(sample_dbc_text):
+    db = load_dbc(sample_dbc_text)
+    message = db.get_message_by_name("ENGINE_DATA")
+    frame = RawFrame(0.0, message.frame_id, message.length, bytes(message.length), extended=True)
+    assert decode_frame(db, frame).status == UNKNOWN_ID

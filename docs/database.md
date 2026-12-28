@@ -31,6 +31,7 @@ erDiagram
         int total_frames
         float duration_s
         float avg_bus_load_pct
+        json skipped_lines
         timestamptz created_at
         timestamptz finished_at
     }

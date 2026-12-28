@@ -10,6 +10,7 @@ from can_analyzer.services.fault_detection import (
     compute_checksum,
     run_analysis,
 )
+from can_analyzer.services.log_parser import RawFrame
 
 
 def test_synthetic_log_trips_every_fault_category(sample_dbc_text, sample_frames):
@@ -72,8 +73,8 @@ def test_compute_checksum_is_order_independent_of_checksum_byte():
 
 
 def test_frame_bit_count_standard_vs_extended():
-    std = frame_bit_count(can_id=0x100, dlc=8)
-    ext = frame_bit_count(can_id=0x1FFFFFFF, dlc=8)
+    std = frame_bit_count(RawFrame(0.0, can_id=0x100, dlc=8, data=bytes(8)))
+    ext = frame_bit_count(RawFrame(0.0, can_id=0x1FFFFFFF, dlc=8, data=bytes(8)))
     assert std == 47 + 64
     assert ext == 67 + 64
     assert ext > std

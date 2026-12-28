@@ -24,14 +24,21 @@ from dataclasses import dataclass
 
 from can_analyzer.services.log_parser import RawFrame
 
-STD_ID_LIMIT = 0x7FF
 STD_OVERHEAD_BITS = 47
 EXT_OVERHEAD_BITS = 67
 
+# Each window becomes a row. This allows 11 days at the default 1 s, and stops a tiny window
+# or one wrong timestamp from asking for billions of them.
+MAX_WINDOWS = 1_000_000
 
-def frame_bit_count(can_id: int, dlc: int) -> int:
-    overhead = STD_OVERHEAD_BITS if can_id <= STD_ID_LIMIT else EXT_OVERHEAD_BITS
-    return overhead + dlc * 8
+
+class TooManyWindowsError(ValueError):
+    """The log's time span needs more bus-load windows than MAX_WINDOWS."""
+
+
+def frame_bit_count(frame: RawFrame) -> int:
+    overhead = EXT_OVERHEAD_BITS if frame.is_extended_id else STD_OVERHEAD_BITS
+    return overhead + frame.dlc * 8
 
 
 @dataclass(frozen=True)
@@ -51,13 +58,18 @@ def compute_bus_load(
         return []
     start_ts = frames[0].timestamp_s
     end_ts = frames[-1].timestamp_s
+    if (end_ts - start_ts) / window_s >= MAX_WINDOWS:
+        raise TooManyWindowsError(
+            f"the log spans {end_ts - start_ts:.0f} s, which needs more than {MAX_WINDOWS} "
+            f"bus-load windows of {window_s:g} s; use a larger window or check the timestamps"
+        )
     n_windows = int((end_ts - start_ts) // window_s) + 1
 
     bit_counts = [0] * n_windows
     frame_counts = [0] * n_windows
     for frame in frames:
         idx = min(int((frame.timestamp_s - start_ts) // window_s), n_windows - 1)
-        bit_counts[idx] += frame_bit_count(frame.can_id, frame.dlc)
+        bit_counts[idx] += frame_bit_count(frame)
         frame_counts[idx] += 1
 
     capacity_bits = bitrate_bps * window_s

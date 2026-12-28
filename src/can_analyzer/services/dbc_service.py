@@ -27,9 +27,10 @@ def load_dbc(content: str) -> Database:
     return db
 
 
-def message_by_frame_id(db: Database, can_id: int) -> Message | None:
+def message_by_frame_id(db: Database, can_id: int, extended: bool = False) -> Message | None:
+    """Standard and extended frames with the same ID value are different messages."""
     try:
-        return db.get_message_by_frame_id(can_id)
+        return db.get_message_by_frame_id(can_id, force_extended_id=extended)
     except KeyError:
         return None
 
