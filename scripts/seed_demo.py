@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 API_URL = os.environ.get("API_URL", "http://localhost:8003")
-API_KEY = os.environ.get("API_KEY", "dev-insecure-key")
+API_KEY = os.environ.get("API_KEY", "")
 
 
 def _multipart_request(url: str, fields: dict[str, str], files: dict[str, tuple[str, bytes]]):
