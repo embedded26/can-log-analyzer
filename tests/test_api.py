@@ -1,3 +1,8 @@
+import pytest
+
+from can_analyzer.config import get_settings
+
+
 def _upload_dbc(client, sample_dbc_text):
     resp = client.post(
         "/api/v1/dbc",
@@ -111,3 +116,62 @@ def test_run_with_unknown_dbc_returns_404(client):
 def test_findings_for_unknown_run_returns_404(client):
     resp = client.get("/api/v1/runs/999/findings")
     assert resp.status_code == 404
+
+
+def _start_run(client, dbc_id, log: str, **fields):
+    return client.post(
+        "/api/v1/runs",
+        data={"dbc_id": dbc_id, **fields},
+        files={"log_file": ("log.txt", log.encode(), "text/plain")},
+    )
+
+
+def test_mixed_log_is_analysed_and_reports_what_was_skipped(client, sample_dbc_text, sample_frames):
+    dbc_id = _upload_dbc(client, sample_dbc_text)["id"]
+    log = "(0.1) can0 123##1112233\n(0.2) can0 123#R\n(0.3) ca" + "\n"
+    log += _build_candump_text(sample_frames)
+
+    run = _start_run(client, dbc_id, log)
+
+    assert run.status_code == 201, run.text
+    skipped = {"can_fd": 1, "remote": 1, "malformed": 1}
+    assert run.json()["total_frames"] == len(sample_frames)
+    assert run.json()["skipped_lines"] == skipped
+    summary = client.get(f"/api/v1/runs/{run.json()['id']}/summary").json()
+    assert summary["skipped_lines"] == skipped
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"window_s": -1},
+        {"window_s": 0},
+        {"window_s": "nan"},
+        {"bitrate_bps": 0},
+        {"missing_timeout_factor": 0.5},
+        {"log_format": "blf"},
+    ],
+)
+def test_impossible_options_are_rejected(client, sample_dbc_text, fields):
+    dbc_id = _upload_dbc(client, sample_dbc_text)["id"]
+    assert _start_run(client, dbc_id, "(1.0) can0 100#AA\n", **fields).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("log", "fields"),
+    [
+        ("timestamp,id,dlc,data\n0.1,0x123,2,ZZZZ\n", {}),
+        ("(1.0) can0 123#R\n", {}),
+        ("(0.0) can0 100#AA\n(1700000000.0) can0 100#AA\n", {}),
+        ("(0.0) can0 100#AA\n(9.0) can0 100#AA\n", {"window_s": 1e-9}),
+    ],
+)
+def test_unusable_logs_are_a_client_error(client, sample_dbc_text, log, fields):
+    dbc_id = _upload_dbc(client, sample_dbc_text)["id"]
+    assert _start_run(client, dbc_id, log, **fields).status_code == 400
+
+
+def test_upload_size_limit(client, sample_dbc_text, monkeypatch):
+    dbc_id = _upload_dbc(client, sample_dbc_text)["id"]
+    monkeypatch.setattr(get_settings(), "max_upload_mb", 1)
+    assert _start_run(client, dbc_id, "x" * (1024 * 1024 + 1)).status_code == 413

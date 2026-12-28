@@ -38,7 +38,7 @@ class DecodeResult:
 
 
 def decode_frame(db: Database, frame: RawFrame) -> DecodeResult:
-    message = message_by_frame_id(db, frame.can_id)
+    message = message_by_frame_id(db, frame.can_id, frame.is_extended_id)
     if message is None:
         return DecodeResult(status=UNKNOWN_ID)
 

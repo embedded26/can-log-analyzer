@@ -47,6 +47,7 @@ class AnalysisRunOut(BaseModel):
     bitrate_bps: int
     status: str
     total_frames: int
+    skipped_lines: dict[str, int]
     duration_s: float
     avg_bus_load_pct: float
     created_at: datetime
@@ -55,6 +56,7 @@ class AnalysisRunOut(BaseModel):
 
 class RunSummaryOut(BaseModel):
     total_frames: int
+    skipped_lines: dict[str, int]
     duration_s: float
     avg_bus_load_pct: float
     peak_bus_load_pct: float

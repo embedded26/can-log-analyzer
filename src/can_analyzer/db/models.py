@@ -48,6 +48,8 @@ class AnalysisRun(Base):
     bitrate_bps: Mapped[int] = mapped_column(Integer, default=500_000, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
     total_frames: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Log lines without a classic CAN data frame, by reason, e.g. {"can_fd": 3}.
+    skipped_lines: Mapped[dict[str, int]] = mapped_column(JSON, default=dict, nullable=False)
     duration_s: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     avg_bus_load_pct: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

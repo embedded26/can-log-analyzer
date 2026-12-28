@@ -67,9 +67,15 @@ classDiagram
 `run_analysis` (the orchestrator) and every fault check are fully unit-testable without
 a database.
 
+## Log parsing (`log_parser.parse_log`)
+
+Each line gives a frame or raises `SkippedLine` with a reason. `parse_log` counts the reasons
+and raises `LogParseError` only when no frame is left. A log is taken as candump if any line
+has that shape, so a damaged first line does not decide the format.
+
 ## Decode algorithm (`decode_service.decode_frame`)
 
-1. Look up the message by CAN ID in the `cantools` database. Unknown -> status
+1. Look up the message by CAN ID and ID length (11 or 29 bits) in the `cantools` database. Unknown -> status
    `unknown_id`, no signals.
 2. Compare the frame's DLC with the message's defined length. Mismatch -> status
    `dlc_mismatch`, but decoding still proceeds on a best-effort basis.
@@ -118,4 +124,6 @@ Each HTTP request passes through a middleware that assigns/propagates `X-Request
 measures latency and writes one JSON log line. Unhandled exceptions return a generic
 500 body (no stack traces to clients) and are logged with the traceback. The `POST
 /api/v1/runs` handler runs the whole pipeline synchronously and commits all rows
-(frames, signals, findings, bus-load windows) in a single transaction per run.
+(frames, signals, findings, bus-load windows) in a single transaction per run. It is a
+plain function, so FastAPI runs it in a worker thread and other requests are still served.
+Frames are written in batches of 1000.

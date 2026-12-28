@@ -1,21 +1,50 @@
 """Ingest a CAN log against a stored DBC file and run the full analysis pipeline."""
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from can_analyzer.api.uploads import read_text_upload
 from can_analyzer.config import get_settings
 from can_analyzer.db.models import AnalysisRun, BusLoadWindow, DbcFile, Finding, Frame, SignalValue
 from can_analyzer.db.session import get_db
 from can_analyzer.schemas import AnalysisRunOut, RunSummaryOut
+from can_analyzer.services.bus_load import TooManyWindowsError
 from can_analyzer.services.dbc_service import load_dbc
-from can_analyzer.services.fault_detection import run_analysis
+from can_analyzer.services.fault_detection import FrameRecord, run_analysis
 from can_analyzer.services.log_parser import LogParseError, parse_log
 from can_analyzer.services.reporting import build_summary
 
 router = APIRouter(prefix="/api/v1/runs", tags=["runs"])
+
+
+FRAME_BATCH = 1000
+
+
+def _frame_row(run_id: int, record: FrameRecord) -> Frame:
+    return Frame(
+        run_id=run_id,
+        timestamp_s=record.timestamp_s,
+        can_id=record.can_id,
+        dlc=record.dlc,
+        data_hex=record.data_hex,
+        interface=record.interface,
+        message_name=record.message_name,
+        decode_status=record.decode_status,
+        signals=[
+            SignalValue(
+                run_id=run_id,
+                timestamp_s=record.timestamp_s,
+                signal_name=sig.name,
+                value=sig.value,
+                unit=sig.unit,
+            )
+            for sig in record.signals
+        ],
+    )
 
 
 def _get_run(db: Session, run_id: int) -> AnalysisRun:
@@ -31,13 +60,13 @@ def list_runs(db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=AnalysisRunOut, status_code=status.HTTP_201_CREATED)
-async def create_run(
+def create_run(
     dbc_id: int = Form(...),
-    name: str = Form("analysis run"),
-    log_format: str = Form("auto"),
-    bitrate_bps: int | None = Form(None),
-    window_s: float | None = Form(None),
-    missing_timeout_factor: float | None = Form(None),
+    name: str = Form("analysis run", max_length=128),
+    log_format: Literal["auto", "candump", "csv"] = Form("auto"),
+    bitrate_bps: int | None = Form(None, gt=0, le=1_000_000),  # classic CAN tops out at 1 Mbit/s
+    window_s: float | None = Form(None, gt=0, allow_inf_nan=False),
+    missing_timeout_factor: float | None = Form(None, gt=1, allow_inf_nan=False),
     log_file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
@@ -46,41 +75,38 @@ async def create_run(
     if dbc_record is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "DBC file not found")
 
-    raw = await log_file.read()
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "log file must be UTF-8 text") from None
-
+    text = read_text_upload(log_file, "log file")
     try:
         can_db = load_dbc(dbc_record.content)
-        frames = parse_log(text, fmt=log_format)
+        parsed = parse_log(text, fmt=log_format)
     except LogParseError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
-
-    if not frames:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "log file contains no frames")
 
     effective_bitrate = bitrate_bps or settings.bus_bitrate_bps
     effective_window = window_s or settings.bus_load_window_s
     effective_timeout_factor = missing_timeout_factor or settings.missing_msg_timeout_factor
 
-    result = run_analysis(
-        can_db,
-        frames,
-        bitrate_bps=effective_bitrate,
-        missing_timeout_factor=effective_timeout_factor,
-        window_s=effective_window,
-    )
+    try:
+        result = run_analysis(
+            can_db,
+            parsed.frames,
+            bitrate_bps=effective_bitrate,
+            missing_timeout_factor=effective_timeout_factor,
+            window_s=effective_window,
+        )
+    except TooManyWindowsError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    result.skipped_lines = dict(parsed.skipped)
     summary = build_summary(result)
 
     run = AnalysisRun(
         name=name,
         dbc_id=dbc_id,
-        log_filename=log_file.filename or "log.txt",
+        log_filename=(log_file.filename or "log.txt")[:255],
         bitrate_bps=effective_bitrate,
         status="completed",
         total_frames=summary["total_frames"],
+        skipped_lines=summary["skipped_lines"],
         duration_s=summary["duration_s"],
         avg_bus_load_pct=summary["avg_bus_load_pct"],
         finished_at=datetime.now(UTC),
@@ -88,30 +114,12 @@ async def create_run(
     db.add(run)
     db.flush()  # assign run.id before inserting children
 
-    for frame_record in result.frames:
-        frame_row = Frame(
-            run_id=run.id,
-            timestamp_s=frame_record.timestamp_s,
-            can_id=frame_record.can_id,
-            dlc=frame_record.dlc,
-            data_hex=frame_record.data_hex,
-            interface=frame_record.interface,
-            message_name=frame_record.message_name,
-            decode_status=frame_record.decode_status,
-        )
-        db.add(frame_row)
+    for start in range(0, len(result.frames), FRAME_BATCH):
+        rows = [_frame_row(run.id, r) for r in result.frames[start : start + FRAME_BATCH]]
+        db.add_all(rows)
         db.flush()
-        for sig in frame_record.signals:
-            db.add(
-                SignalValue(
-                    frame_id=frame_row.id,
-                    run_id=run.id,
-                    timestamp_s=frame_record.timestamp_s,
-                    signal_name=sig.name,
-                    value=sig.value,
-                    unit=sig.unit,
-                )
-            )
+        for row in rows:
+            db.expunge(row)  # already written; keeps memory flat for long logs
 
     for finding in result.findings:
         db.add(
@@ -162,6 +170,7 @@ def get_run_summary(run_id: int, db: Session = Depends(get_db)):
     peak = db.scalars(select(BusLoadWindow.load_pct).where(BusLoadWindow.run_id == run_id)).all()
     return RunSummaryOut(
         total_frames=run.total_frames,
+        skipped_lines=run.skipped_lines,
         duration_s=run.duration_s,
         avg_bus_load_pct=run.avg_bus_load_pct,
         peak_bus_load_pct=max(peak, default=0.0),

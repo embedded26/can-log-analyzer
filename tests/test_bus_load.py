@@ -1,4 +1,10 @@
-from can_analyzer.services.bus_load import average_load_pct, compute_bus_load
+import pytest
+
+from can_analyzer.services.bus_load import (
+    TooManyWindowsError,
+    average_load_pct,
+    compute_bus_load,
+)
 from can_analyzer.services.log_parser import RawFrame
 
 
@@ -25,3 +31,12 @@ def test_average_load_pct():
     avg = average_load_pct(samples)
     assert avg >= 0
     assert avg == round(sum(s.load_pct for s in samples) / len(samples), 4)
+
+
+def test_absurd_time_span_is_refused_instead_of_filling_memory():
+    frames = [
+        RawFrame(timestamp_s=0.0, can_id=0x100, dlc=0, data=b""),
+        RawFrame(timestamp_s=1.7e9, can_id=0x100, dlc=0, data=b""),
+    ]
+    with pytest.raises(TooManyWindowsError, match="larger window"):
+        compute_bus_load(frames, bitrate_bps=500_000, window_s=1.0)

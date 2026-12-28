@@ -12,6 +12,7 @@ def build_summary(result: AnalysisResult) -> dict:
     by_category = Counter(f.category for f in result.findings)
     return {
         "total_frames": result.total_frames,
+        "skipped_lines": dict(result.skipped_lines),
         "duration_s": round(result.duration_s, 3),
         "avg_bus_load_pct": result.avg_bus_load_pct,
         "peak_bus_load_pct": max((s.load_pct for s in result.bus_load), default=0.0),
@@ -25,6 +26,9 @@ def render_text_report(result: AnalysisResult, title: str = "CAN Log Analysis Re
     summary = build_summary(result)
     lines = [title, "=" * len(title), ""]
     lines.append(f"Frames analysed   : {summary['total_frames']}")
+    if summary["skipped_lines"]:
+        reasons = ", ".join(f"{k} {v}" for k, v in sorted(summary["skipped_lines"].items()))
+        lines.append(f"Lines skipped     : {sum(summary['skipped_lines'].values())} ({reasons})")
     lines.append(f"Log duration      : {summary['duration_s']:.2f} s")
     lines.append(f"Average bus load  : {summary['avg_bus_load_pct']:.2f} %")
     lines.append(f"Peak bus load     : {summary['peak_bus_load_pct']:.2f} %")

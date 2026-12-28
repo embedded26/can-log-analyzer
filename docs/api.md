@@ -50,7 +50,7 @@ curl -X POST http://localhost:8003/api/v1/runs \
 
 ```json
 {"id":1,"name":"overnight capture","dbc_id":1,"log_filename":"demo.candump.log",
- "bitrate_bps":500000,"status":"completed","total_frames":1355,"duration_s":19.96,
+ "bitrate_bps":500000,"status":"completed","total_frames":1355,"skipped_lines":{},"duration_s":19.96,
  "avg_bus_load_pct":1.11,"created_at":"...","finished_at":"..."}
 ```
 
@@ -79,6 +79,21 @@ curl http://localhost:8003/api/v1/runs/1/bus-load -H "X-API-Key: $API_KEY"
 | `window_s` | no | `BUS_LOAD_WINDOW_S` setting | bus-load sample window size in seconds |
 | `missing_timeout_factor` | no | `MISSING_MSG_TIMEOUT_FACTOR` setting | silence multiple of nominal period that trips a missing-message finding |
 
+### Skipped lines
+
+Lines that do not hold a classic CAN data frame do not fail the run. They are left out of
+the analysis, including bus load, and counted in `skipped_lines` of the run and its summary:
+
+| Reason | Line |
+|---|---|
+| `can_fd` | CAN FD frame, or more than 8 data bytes |
+| `remote` | Remote frame (no data) |
+| `error_frame` | SocketCAN error frame |
+| `malformed` | Anything else that cannot be read, such as a line cut off in the middle |
+
+An ID written with 8 hexadecimal digits in a candump log is an extended (29-bit) ID, even if
+its value is low. In CSV logs, IDs above `0x7FF` are extended.
+
 ## Validation rules
 
 | Field | Rule |
@@ -86,15 +101,20 @@ curl http://localhost:8003/api/v1/runs/1/bus-load -H "X-API-Key: $API_KEY"
 | DBC/log file upload | must be UTF-8 text |
 | `dbc_id` | must reference an existing, previously uploaded DBC |
 | `log_format` | one of `auto`, `candump`, `csv` |
-| log file | must contain at least one parseable frame |
+| `bitrate_bps` | 1 to 1000000 |
+| `window_s` | above 0, and large enough to split the log into fewer than 1000000 windows |
+| `missing_timeout_factor` | above 1 |
+| log file | must contain at least one classic CAN data frame |
+| DBC/log file size | at most `MAX_UPLOAD_MB` (default 10) |
 
 ## Errors
 
 | Status | Meaning |
 |---|---|
-| 400 | Malformed DBC or log file, or an empty log |
+| 400 | Malformed DBC file, a log without any usable frame, or a time span that needs too many windows |
 | 401 | Missing or invalid API key |
 | 404 | DBC file or analysis run not found |
+| 413 | Uploaded file is larger than `MAX_UPLOAD_MB` |
 | 422 | Validation error (body lists failing fields) |
 | 500 | Unexpected error (details only in server logs) |
 | 503 | `/health/ready` when the database is unreachable |

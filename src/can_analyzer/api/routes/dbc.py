@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from can_analyzer.api.uploads import read_text_upload
 from can_analyzer.db.models import DbcFile
 from can_analyzer.db.session import get_db
 from can_analyzer.schemas import DbcDetailOut, DbcOut, MessageCatalogOut
@@ -18,13 +19,8 @@ def list_dbc_files(db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=DbcOut, status_code=status.HTTP_201_CREATED)
-async def upload_dbc(file: UploadFile, db: Session = Depends(get_db)):
-    raw = await file.read()
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "DBC file must be UTF-8 text") from None
-
+def upload_dbc(file: UploadFile, db: Session = Depends(get_db)):
+    text = read_text_upload(file, "DBC file")
     try:
         parsed = load_dbc(text)
     except DbcParseError as exc:

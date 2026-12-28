@@ -81,6 +81,7 @@ class AnalysisResult:
     total_frames: int
     duration_s: float
     avg_bus_load_pct: float
+    skipped_lines: dict[str, int] = field(default_factory=dict)
 
 
 def compute_checksum(data: bytes, checksum_byte_idx: int, seed: int = CHECKSUM_SEED) -> int:

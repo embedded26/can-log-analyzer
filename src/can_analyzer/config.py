@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     missing_msg_timeout_factor: float = Field(default=3.0, gt=1.0)
     # Width of the sliding window used for bus-load time-series samples.
     bus_load_window_s: float = Field(default=1.0, gt=0.0)
+    # Largest accepted DBC or log file. A log is analysed in memory, which takes about
+    # 50 times its size.
+    max_upload_mb: int = Field(default=10, gt=0)
 
 
 @lru_cache
