@@ -17,6 +17,7 @@ All notable changes are documented here. The format follows
 - Findings, frames and bus-load samples name their interface; frames show `is_extended`, `is_fd`.
 
 ### Changed
+- The image and CI use Python 3.15.
 - `POST /api/v1/runs` returns 202 with a `pending` run. Poll the run until it is `completed` or
   `failed`. A log that cannot be analysed is a failed run with an `error`, not a 400.
 - Bus load is computed for each interface, and the average is that of the busiest one.
