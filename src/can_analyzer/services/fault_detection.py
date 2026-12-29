@@ -128,17 +128,19 @@ def run_analysis(
     window_s: float = 1.0,
     data_bitrate_bps: int | None = None,
     on_frame: Callable[[FrameRecord], None] | None = None,
+    on_finding: Callable[[FindingRecord], None] | None = None,
 ) -> AnalysisResult:
     """Decode the frames, which must be in time order, and check them.
 
-    on_frame receives each decoded frame, and the result then has none. That keeps memory
-    flat for a long log.
+    on_frame receives each decoded frame and on_finding each finding, and the result then has
+    none. That keeps memory flat for a long log, also if the DBC file does not belong to it.
     """
     # First, because it refuses a log with an absurd time span.
     bus_load = compute_bus_load(frames, bitrate_bps, window_s, data_bitrate_bps)
     frame_records: list[FrameRecord] = []
     keep = on_frame or frame_records.append
     findings: list[FindingRecord] = []
+    report = on_finding or findings.append
 
     counter_checksum_configs: dict[str, _CounterChecksumConfig] = {}
     nominal_period_s: dict[str, float] = {}
@@ -170,7 +172,7 @@ def run_analysis(
         keep(record)
 
         if result.status == UNKNOWN_ID:
-            findings.append(
+            report(
                 FindingRecord(
                     timestamp_s=frame.timestamp_s,
                     severity=SEVERITY_INFO,
@@ -184,7 +186,7 @@ def run_analysis(
             continue
 
         if result.status == DLC_MISMATCH:
-            findings.append(
+            report(
                 FindingRecord(
                     timestamp_s=frame.timestamp_s,
                     severity=SEVERITY_WARNING,
@@ -202,7 +204,7 @@ def run_analysis(
 
         for sig in result.signals:
             if sig.out_of_range:
-                findings.append(
+                report(
                     FindingRecord(
                         timestamp_s=frame.timestamp_s,
                         severity=SEVERITY_CRITICAL,
@@ -237,7 +239,7 @@ def run_analysis(
                 counter_int = int(round(counter_val))
                 prev = last_counter.get(key)
                 if prev is not None and counter_int != (prev + 1) % 16:
-                    findings.append(
+                    report(
                         FindingRecord(
                             timestamp_s=frame.timestamp_s,
                             severity=SEVERITY_WARNING,
@@ -263,7 +265,7 @@ def run_analysis(
                 expected = compute_checksum(frame.data, cfg.checksum_byte_idx)
                 actual = int(round(checksum_val))
                 if actual != expected:
-                    findings.append(
+                    report(
                         FindingRecord(
                             timestamp_s=frame.timestamp_s,
                             severity=SEVERITY_CRITICAL,
@@ -286,7 +288,7 @@ def run_analysis(
             last = last_seen_s.get(key)
             if last is not None and (frame.timestamp_s - last) > timeout_s:
                 gap = frame.timestamp_s - last
-                findings.append(
+                report(
                     FindingRecord(
                         timestamp_s=frame.timestamp_s,
                         severity=SEVERITY_CRITICAL,
@@ -311,7 +313,7 @@ def run_analysis(
         timeout_s = period * missing_timeout_factor
         seen = {bus: ts for (bus, seen_name), ts in last_seen_s.items() if seen_name == name}
         if not seen:
-            findings.append(
+            report(
                 FindingRecord(
                     timestamp_s=end_ts,
                     severity=SEVERITY_CRITICAL,
@@ -329,7 +331,7 @@ def run_analysis(
         for bus, last in seen.items():
             gap = end_ts - last
             if gap > timeout_s:
-                findings.append(
+                report(
                     FindingRecord(
                         timestamp_s=end_ts,
                         severity=SEVERITY_CRITICAL,

@@ -27,8 +27,8 @@ def upload_dbc(file: UploadFile, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
 
     record = DbcFile(
-        name=file.filename or "uploaded.dbc",
-        filename=file.filename or "uploaded.dbc",
+        name=(file.filename or "uploaded.dbc")[:128],
+        filename=(file.filename or "uploaded.dbc")[:255],
         content=text,
         message_count=len(parsed.messages),
     )

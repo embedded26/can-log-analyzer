@@ -17,10 +17,13 @@ import sys
 import threading
 import time
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -36,17 +39,20 @@ from can_analyzer.db.models import (
     Frame,
     SignalValue,
 )
-from can_analyzer.db.session import session_factory
+from can_analyzer.db.session import get_engine, session_factory
 from can_analyzer.logging_config import configure_logging, log_extra
 from can_analyzer.services.bus_load import TooManyWindowsError
 from can_analyzer.services.dbc_service import DbcParseError, load_dbc
-from can_analyzer.services.fault_detection import FrameRecord, run_analysis
+from can_analyzer.services.fault_detection import FindingRecord, FrameRecord, run_analysis
 from can_analyzer.services.log_parser import LogParseError, parse_log
 
 log = logging.getLogger("can_analyzer.worker")
 
 ROW_BATCH = 1000
+NAME_LENGTH = 128
+UNIT_LENGTH = 32
 MAX_ATTEMPTS = 3
+CLAIM_LOCK = 0x43414E  # any number that nothing else in this database uses
 HEARTBEAT_LIMIT_S = 300.0  # reading a very large log takes a while
 
 
@@ -54,24 +60,68 @@ class Stopped(Exception):
     """The worker was asked to stop in the middle of a run."""
 
 
+@contextmanager
+def _one_worker_at_a_time() -> Iterator[None]:
+    """Hold back the other workers until a claimed run is locked.
+
+    The claim is committed first, so that it survives a crash. Until the lock is taken, the run
+    looks like one that a dead worker left behind, and two busy workers would take it from each
+    other until its attempts are used up. PostgreSQL drops this lock if the worker dies.
+    """
+    engine = get_engine()
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    with engine.begin() as connection:
+        connection.execute(select(func.pg_advisory_xact_lock(CLAIM_LOCK)))
+        yield
+
+
+def _cut(text: str | None, length: int) -> str | None:
+    """A DBC file may hold longer names and units than the columns of the database."""
+    return text[:length] if text else text
+
+
 class ResultWriter:
-    """Inserts decoded frames in batches, so that a long log does not fill the memory."""
+    """Inserts frames and findings in batches, so that a long log does not fill the memory."""
 
     def __init__(self, worker: Worker, db: Session, run_id: int) -> None:
         self.worker = worker
         self.db = db
         self.run_id = run_id
         self.records: list[FrameRecord] = []
+        self.findings: list[dict[str, Any]] = []
 
     def add(self, record: FrameRecord) -> None:
         self.records.append(record)
         if len(self.records) >= ROW_BATCH:
             self.flush()
 
+    def add_finding(self, f: FindingRecord) -> None:
+        self.findings.append(
+            {
+                "run_id": self.run_id,
+                "timestamp_s": f.timestamp_s,
+                "severity": f.severity,
+                "category": f.category,
+                "can_id": f.can_id,
+                "interface": f.interface,
+                "message_name": _cut(f.message_name, NAME_LENGTH),
+                "signal_name": _cut(f.signal_name, NAME_LENGTH),
+                "description": f.description,
+                "details": f.details,
+            }
+        )
+        if len(self.findings) >= ROW_BATCH:
+            self.flush()
+
     def flush(self) -> None:
         self.worker.beat()
         if self.worker.stopping:
             raise Stopped
+        if self.findings:
+            self.db.execute(insert(Finding), self.findings)
+            self.findings.clear()
         if not self.records:
             return
         frame_ids = self.db.scalars(
@@ -86,7 +136,7 @@ class ResultWriter:
                     "interface": r.interface,
                     "is_extended": r.is_extended,
                     "is_fd": r.is_fd,
-                    "message_name": r.message_name,
+                    "message_name": _cut(r.message_name, NAME_LENGTH),
                     "decode_status": r.decode_status,
                 }
                 for r in self.records
@@ -97,9 +147,9 @@ class ResultWriter:
                 "frame_id": frame_id,
                 "run_id": self.run_id,
                 "timestamp_s": r.timestamp_s,
-                "signal_name": s.name,
+                "signal_name": _cut(s.name, NAME_LENGTH),
                 "value": s.value if math.isfinite(s.value) else None,
-                "unit": s.unit,
+                "unit": _cut(s.unit, UNIT_LENGTH),
             }
             for frame_id, r in zip(frame_ids, self.records, strict=True)
             for s in r.signals
@@ -140,27 +190,25 @@ class Worker:
     def run_once(self) -> bool:
         """Process the oldest waiting run. Returns False if there is none."""
         with session_factory()() as db:
-            run_id = self._claim(db)
-            if run_id is None:
-                return False
+            with _one_worker_at_a_time():
+                run_id = self._claim(db)
+                if run_id is None:
+                    return False
+                run = self._lock(db, run_id)
             started = time.monotonic()
-            run = self._lock(db, run_id)
             if run is None:
                 return True  # another worker took it over in between
             attempt = run.attempts
             try:
                 self._analyse(db, run)
             except (LogParseError, DbcParseError, TooManyWindowsError) as exc:
-                db.rollback()
                 self._end(db, run_id, attempt, FAILED, str(exc))
             except Stopped:
-                db.rollback()
                 self._end(db, run_id, attempt, PENDING)
             except OperationalError:
                 raise  # the database went away; the run is tried again
             except Exception:
                 log.exception("analysis failed", extra=log_extra(run_id=run_id))
-                db.rollback()
                 self._end(db, run_id, attempt, FAILED, "internal error; see the worker's log")
             else:
                 log.info(
@@ -214,7 +262,10 @@ class Worker:
     def _end(
         self, db: Session, run_id: int, attempt: int, status: str, error: str | None = None
     ) -> None:
-        run = self._lock(db, run_id, attempt)
+        """Drop the results so far and record why the run ended."""
+        with _one_worker_at_a_time():
+            db.rollback()
+            run = self._lock(db, run_id, attempt)
         if run is None:
             return
         if status == PENDING:
@@ -252,24 +303,10 @@ class Worker:
             missing_timeout_factor=run.missing_timeout_factor,
             window_s=run.window_s,
             on_frame=writer.add,
+            on_finding=writer.add_finding,
         )
         writer.flush()
 
-        findings = [
-            {
-                "run_id": run.id,
-                "timestamp_s": f.timestamp_s,
-                "severity": f.severity,
-                "category": f.category,
-                "can_id": f.can_id,
-                "interface": f.interface,
-                "message_name": f.message_name,
-                "signal_name": f.signal_name,
-                "description": f.description,
-                "details": f.details,
-            }
-            for f in result.findings
-        ]
         windows = [
             {
                 "run_id": run.id,
@@ -282,10 +319,9 @@ class Worker:
             }
             for s in result.bus_load
         ]
-        for model, rows in ((Finding, findings), (BusLoadWindow, windows)):
-            for start in range(0, len(rows), ROW_BATCH):
-                self.beat()
-                db.execute(insert(model), rows[start : start + ROW_BATCH])
+        for start in range(0, len(windows), ROW_BATCH):
+            self.beat()
+            db.execute(insert(BusLoadWindow), windows[start : start + ROW_BATCH])
 
         run.total_frames = result.total_frames
         run.skipped_lines = dict(parsed.skipped)

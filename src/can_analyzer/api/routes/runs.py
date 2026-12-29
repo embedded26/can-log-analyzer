@@ -22,6 +22,7 @@ from can_analyzer.db.models import (
 )
 from can_analyzer.db.session import get_db
 from can_analyzer.schemas import AnalysisRunOut, RunSummaryOut
+from can_analyzer.services.bus_load import MIN_WINDOW_S
 
 router = APIRouter(prefix="/api/v1/runs", tags=["runs"])
 
@@ -51,7 +52,7 @@ def create_run(
     # CAN tops out at 1 Mbit/s, and the data phase of CAN FD at 8 Mbit/s.
     bitrate_bps: int | None = Form(None, gt=0, le=1_000_000),
     data_bitrate_bps: int | None = Form(None, gt=0, le=8_000_000),
-    window_s: float | None = Form(None, gt=0, allow_inf_nan=False),
+    window_s: float | None = Form(None, ge=MIN_WINDOW_S, allow_inf_nan=False),
     missing_timeout_factor: float | None = Form(None, gt=1, allow_inf_nan=False),
     log_file: UploadFile = File(...),
     db: Session = Depends(get_db),

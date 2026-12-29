@@ -164,6 +164,7 @@ def test_mixed_log_is_analysed_and_reports_what_was_skipped(
     [
         {"window_s": -1},
         {"window_s": 0},
+        {"window_s": 1e-9},
         {"window_s": "nan"},
         {"bitrate_bps": 0},
         {"missing_timeout_factor": 0.5},
@@ -181,7 +182,7 @@ def test_impossible_options_are_rejected(client, sample_dbc_text, fields):
         ("timestamp,id,dlc,data\n0.1,0x123,2,ZZZZ\n", {}),
         ("(1.0) can0 123#R\n", {}),
         ("(0.0) can0 100#AA\n(1700000000.0) can0 100#AA\n", {}),
-        ("(0.0) can0 100#AA\n(9.0) can0 100#AA\n", {"window_s": 1e-9}),
+        ("(0.0) can0 100#AA\n(9999.0) can0 100#AA\n", {"window_s": 0.001}),
     ],
 )
 def test_unusable_log_ends_as_a_failed_run(client, worker, sample_dbc_text, log, fields):
@@ -252,3 +253,22 @@ def test_upload_size_limit(client, sample_dbc_text, monkeypatch):
     dbc_id = _upload_dbc(client, sample_dbc_text)["id"]
     monkeypatch.setattr(get_settings(), "max_upload_mb", 1)
     assert _start_run(client, dbc_id, "x" * (1024 * 1024 + 1)).status_code == 413
+
+
+def test_long_file_name_is_cut(client, sample_dbc_text):
+    files = {"file": ("x" * 300 + ".dbc", sample_dbc_text.encode(), "text/plain")}
+    response = client.post("/api/v1/dbc", files=files)
+    assert response.status_code == 201
+    assert len(response.json()["name"]) == 128
+
+
+def test_long_names_and_units_in_the_dbc_do_not_stop_the_analysis(client, worker):
+    dbc = f'''VERSION ""
+BO_ 100 {"M" * 200}: 8 ECU
+ SG_ {"S" * 200} : 0|8@1+ (1,0) [0|10] "{"u" * 60}" ECU
+'''
+    dbc_id = _upload_dbc(client, dbc)["id"]
+    run = _finished_run(client, worker, dbc_id, "(1.0) can0 064#FF00000000000000\n")
+    assert run["status"] == "completed"
+    finding = client.get(f"/api/v1/runs/{run['id']}/findings").json()[0]
+    assert finding["signal_name"] == "S" * 128

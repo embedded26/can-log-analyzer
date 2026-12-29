@@ -137,8 +137,11 @@ def parse_candump_line(line: str) -> RawFrame | None:
         raise SkippedLine(SKIP_MALFORMED, f"{len(data)} bytes is no CAN FD length: {line!r}")
     if not fd and len(data) > MAX_DATA_BYTES:
         raise SkippedLine(SKIP_MALFORMED, f"more than {MAX_DATA_BYTES} data bytes: {line!r}")
+    timestamp_s = float(match.group("ts"))
+    if not math.isfinite(timestamp_s):
+        raise SkippedLine(SKIP_MALFORMED, f"value out of range: {line!r}")
     return RawFrame(
-        timestamp_s=float(match.group("ts")),
+        timestamp_s=timestamp_s,
         can_id=can_id,
         dlc=len(data),
         data=data,

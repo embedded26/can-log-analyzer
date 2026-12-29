@@ -1,16 +1,21 @@
 """FastAPI application factory."""
 
 import logging
+import math
 import re
 import time
 import uuid
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
 from can_analyzer import __version__, metrics
 from can_analyzer.api.deps import require_api_key
 from can_analyzer.api.routes import busload, dbc, findings, health, messages, runs
+from can_analyzer.body_limit import BodyLimitMiddleware
 from can_analyzer.config import get_settings
 from can_analyzer.logging_config import configure_logging, log_extra
 
@@ -26,6 +31,8 @@ def create_app() -> FastAPI:
         version=__version__,
         description="DBC-based CAN bus log decoding and fault analysis API.",
     )
+
+    app.add_middleware(BodyLimitMiddleware)
 
     @app.middleware("http")
     async def request_log(request: Request, call_next):
@@ -51,6 +58,20 @@ def create_app() -> FastAPI:
                     request_id=request_id,
                 ),
             )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        # The error repeats the rejected input. NaN and infinity are not valid JSON, so send
+        # them as text; the default handler would fail with a 500 instead.
+        encoder = {float: lambda v: v if math.isfinite(v) else str(v)}
+        detail = jsonable_encoder(exc.errors(), custom_encoder=encoder)
+        return JSONResponse({"detail": detail}, status_code=422)
+
+    @app.exception_handler(DataError)
+    async def value_out_of_range(request: Request, exc: DataError):
+        # PostgreSQL refuses, for example, an id above 32 bits or text with a NUL character.
+        log.warning("value refused by the database", extra=log_extra(path=request.url.path))
+        return JSONResponse({"detail": "a value is outside the supported range"}, status_code=422)
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception):

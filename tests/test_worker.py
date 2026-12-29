@@ -7,7 +7,7 @@ from sqlalchemy.exc import OperationalError
 
 from can_analyzer import worker as worker_module
 from can_analyzer.config import get_settings
-from can_analyzer.db.models import AnalysisRun, DbcFile, Frame, SignalValue
+from can_analyzer.db.models import AnalysisRun, DbcFile, Finding, Frame, SignalValue
 from can_analyzer.db.session import get_engine, session_factory
 from can_analyzer.worker import Worker, heartbeat_is_fresh
 
@@ -166,3 +166,21 @@ def test_two_workers_share_the_queue(add_run):
     assert {_run(run_id).attempts for run_id in runs} == {1}
     assert _count(Frame) == 6 * 3000
     assert _count(SignalValue) > 0
+
+
+def test_findings_are_written_while_the_log_is_read(worker, add_run, monkeypatch):
+    """With the wrong DBC file every frame is a finding. They must not pile up in memory."""
+    most = 0
+    add = worker_module.ResultWriter.add_finding
+
+    def watched(self, finding):
+        nonlocal most
+        add(self, finding)
+        most = max(most, len(self.findings))
+
+    monkeypatch.setattr(worker_module.ResultWriter, "add_finding", watched)
+    run_id = add_run("".join(f"({i / 10:.1f}) can0 7FF#00\n" for i in range(2500)))
+    assert worker.run_once()
+    assert _run(run_id).status == "completed"
+    assert _count(Finding) >= 2500
+    assert most < worker_module.ROW_BATCH

@@ -144,3 +144,9 @@ def test_csv_can_fd_row(dlc):
 
 def test_windows_line_ends_and_missing_header():
     assert len(parse_log("\r\n1.0,0x100,1,AA\r\n2.0,0x100,1,AA\r\n", fmt="csv").frames) == 2
+
+
+def test_timestamp_beyond_all_numbers_is_malformed():
+    parsed = parse_log(f"({'9' * 400}.0) can0 100#AA\n(1.0) can0 100#AA\n")
+    assert len(parsed.frames) == 1
+    assert parsed.skipped == {"malformed": 1}

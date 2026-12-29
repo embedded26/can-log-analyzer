@@ -31,8 +31,11 @@ All notable changes are documented here. The format follows
 - Bus load is computed for each interface, and the average is that of the busiest one.
 - `MAX_UPLOAD_MB` is 50 by default. Analysis needs about a third of the memory it needed.
 - A frame that breaks the length rules is skipped as `malformed`; `can_fd` is no longer a reason.
+- The window for the bus load is at least 0.001 s. A smaller one gave an infinite load.
 
 ### Fixed
+- Two workers that were both busy could take a new run from each other until it failed with "the analysis was
+  interrupted 3 times".
 - `./entry.sh setup` repeats an installation that was interrupted, and installs new package versions after an update.
 - `./entry.sh seed` failed when the Python packages were not installed on the machine.
 - The same message on two interfaces of one log no longer looks like counter breaks.
@@ -41,6 +44,15 @@ All notable changes are documented here. The format follows
 - Reading the signals of a page of frames, and deleting a run, no longer scans all signals.
 - Ids of frames and signal values are 64-bit.
 - A file with NUL characters gives a 400 instead of a 500.
+- Another `API_PORT` in `.env` moved the port inside the container too, so nothing answered.
+- Input that the service cannot use gets a clear 401, 413 or 422 instead of a 500: ids above 32 bits,
+  text with NUL characters, NaN and infinity, API keys that are not ASCII.
+- The size of a request body is limited before the key is checked.
+- A database host that vanished is noticed after 15 seconds, also on an open connection.
+- Findings are written while a log is read. With a DBC file that does not belong to the log, every frame
+  is a finding, and all of them together could use up the memory of the worker.
+- Long names and units in a DBC file made the analysis fail, and a long file name the upload.
+- A time stamp too large for a number made the analysis fail; the line is now skipped and counted.
 
 ## [0.1.0] - 2026-12-28
 First tagged release.
