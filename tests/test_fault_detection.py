@@ -1,4 +1,4 @@
-from can_analyzer.services.bus_load import frame_bit_count
+from can_analyzer.services.bus_load import frame_bits
 from can_analyzer.services.dbc_service import load_dbc
 from can_analyzer.services.fault_detection import (
     CAT_CHECKSUM_FAIL,
@@ -72,9 +72,32 @@ def test_compute_checksum_is_order_independent_of_checksum_byte():
     assert compute_checksum(rebuilt, checksum_byte_idx=2) == checksum
 
 
-def test_frame_bit_count_standard_vs_extended():
-    std = frame_bit_count(RawFrame(0.0, can_id=0x100, dlc=8, data=bytes(8)))
-    ext = frame_bit_count(RawFrame(0.0, can_id=0x1FFFFFFF, dlc=8, data=bytes(8)))
-    assert std == 47 + 64
-    assert ext == 67 + 64
-    assert ext > std
+def test_frame_bits_standard_vs_extended():
+    std = frame_bits(RawFrame(0.0, can_id=0x100, dlc=8, data=bytes(8)))
+    ext = frame_bits(RawFrame(0.0, can_id=0x1FFFFFFF, dlc=8, data=bytes(8)))
+    assert std == (47 + 64, 0)
+    assert ext == (67 + 64, 0)
+
+
+def test_same_message_on_two_buses_is_followed_separately(sample_dbc_text):
+    db = load_dbc(sample_dbc_text)
+    message = db.get_message_by_name("SAFETY_STATUS")
+    period = message.cycle_time / 1000
+    frames = [
+        RawFrame(i * period + offset, message.frame_id, message.length, _safety(message, i), bus)
+        for i in range(20)
+        for bus, offset in (("can0", 0.0), ("can1", 0.001))
+        if bus == "can0" or i < 10
+    ]
+    findings = [
+        f for f in run_analysis(db, frames, 500_000).findings if f.message_name == message.name
+    ]
+    assert [(f.category, f.interface) for f in findings] == [("missing_message", "can1")]
+
+
+def _safety(message, counter: int) -> bytes:
+    values = {s.name: max(s.minimum or 0, 0) for s in message.signals}
+    data = bytearray(message.encode(values | {"Counter": counter % 16, "Checksum": 0}))
+    index = message.get_signal_by_name("Checksum").start // 8
+    data[index] = compute_checksum(bytes(data), index)
+    return bytes(data)

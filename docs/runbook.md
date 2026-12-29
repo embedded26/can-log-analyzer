@@ -6,12 +6,14 @@
 ./entry.sh ps        # container status
 ./entry.sh health     # /health/live and /health/ready
 ./entry.sh logs api
+./entry.sh logs worker
 ```
 
 | Signal | Healthy value |
 |---|---|
 | `/health/ready` | 200 `{"database":"up"}` |
-| `POST /api/v1/runs` | 201 with `status: "completed"` |
+| `POST /api/v1/runs` | 202 with `status: "pending"`, `completed` soon after |
+| `worker` container | healthy |
 
 Logs are JSON, one object per line, so they can be filtered with `jq`:
 
@@ -24,7 +26,9 @@ docker compose logs api --no-log-prefix | jq 'select(.status >= 400)'
 | Symptom | Likely cause | Action |
 |---|---|---|
 | `POST /api/v1/dbc` returns 400 | DBC file is not valid UTF-8 or fails to parse | Check the error message; validate the file with `cantools dump <file>` locally |
-| `POST /api/v1/runs` returns 400 "log file contains no frames" | Log format not detected / all lines rejected | Check the first lines match candump (`(ts) iface ID#DATA`) or CSV (`timestamp,id,dlc,data_hex`) |
+| Run is `failed` with "no CAN data frame found" | Log format not detected / all lines rejected | Check the first lines match candump (`(ts) iface ID#DATA`) or CSV (`timestamp,id,dlc,data_hex`) |
+| Run stays `pending` | The worker is not running, or is busy with older runs | `./entry.sh ps`, `./entry.sh logs worker` |
+| Run is `failed` with "interrupted 3 times" | The worker was killed each time, usually for lack of memory | Give the worker more memory (about 15 times the size of the log) or split the log |
 | Every frame reports `unknown_id` | Wrong DBC uploaded for this log, or IDs logged in decimal vs hex | Confirm the DBC matches the bus under test; CSV IDs are always parsed as hex |
 | No `missing_message` findings expected but one appears | `missing_timeout_factor` too tight for a bursty bus, or the log genuinely has a gap | Increase `MISSING_MSG_TIMEOUT_FACTOR` / `missing_timeout_factor` request field |
 | Bus-load percentage looks too low/high | Wrong `bitrate_bps` for the captured bus, or mixed standard/extended IDs | Pass the correct `bitrate_bps`; see [low-level-design.md](low-level-design.md#bit-cost-model) for the overhead model used |
@@ -50,7 +54,7 @@ docker compose logs api --no-log-prefix | jq 'select(.status >= 400)'
 
 **Rotate the API key:** update `API_KEY` in `.env`, run `./entry.sh restart`, update clients.
 
-**Free disk space / reset history:** delete old rows from `analysis_runs` (cascades to
-frames, signals, findings and bus-load windows for that run).
+**Free disk space / reset history:** `DELETE /api/v1/runs/{id}` removes a run with its frames,
+signals, findings and bus-load windows.
 
 **Full reset (demo only):** `./entry.sh clean` removes containers *and* volumes.

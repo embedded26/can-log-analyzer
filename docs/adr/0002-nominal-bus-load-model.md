@@ -25,3 +25,8 @@ estimate.
   a bit-accurate analyzer would show, especially on buses with many repeated bit
   patterns. This is acceptable for trend/threshold monitoring (e.g. "is the bus
   approaching saturation") rather than certification-grade measurement.
+
+## Update 2026-12-29: CAN FD
+CAN FD frames are counted by the same rule, split into the part sent at the nominal bit rate and
+the part sent at the data bit rate. The fixed stuff bits of the CAN FD checksum are counted,
+because they do not depend on the data. Each interface of a log has its own load.

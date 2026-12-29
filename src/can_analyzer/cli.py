@@ -4,7 +4,7 @@ against a DBC file and a log file, with no database or API required.
 Usage:
     python -m can_analyzer.cli analyze --dbc path/to.dbc --log path/to.log \\
         [--format auto|candump|csv] [--bitrate 500000] [--window 1.0] \\
-        [--missing-timeout-factor 3.0] [--json]
+        [--data-bitrate 2000000] [--missing-timeout-factor 3.0] [--json]
 """
 
 from __future__ import annotations
@@ -49,6 +49,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="nominal bus bitrate (bps)",
     )
     analyze.add_argument(
+        "--data-bitrate",
+        type=_number_above(0, int),
+        default=2_000_000,
+        dest="data_bitrate",
+        help="bitrate of the CAN FD data phase, for frames that switch to it (bps)",
+    )
+    analyze.add_argument(
         "--window", type=_number_above(0, float), default=1.0, help="bus-load window size (s)"
     )
     analyze.add_argument(
@@ -82,6 +89,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
             db,
             parsed.frames,
             bitrate_bps=args.bitrate,
+            data_bitrate_bps=args.data_bitrate,
             missing_timeout_factor=args.missing_timeout_factor,
             window_s=args.window,
         )
@@ -98,6 +106,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
                 "severity": f.severity,
                 "category": f.category,
                 "can_id": f.can_id,
+                "interface": f.interface,
                 "message_name": f.message_name,
                 "signal_name": f.signal_name,
                 "description": f.description,

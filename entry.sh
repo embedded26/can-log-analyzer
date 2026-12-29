@@ -53,7 +53,7 @@ Run (Docker)
   seed         Upload the demo DBC+log through the running API
 
 Develop (local)
-  dev          Run the API locally with auto-reload (SQLite)
+  dev          Run the API and the worker locally with auto-reload of the API (SQLite)
   test         Run the test suite with coverage
   lint         Run ruff lint, format checks and mypy
   format       Auto-format the code
@@ -81,6 +81,8 @@ cmd_dev() {
   ensure_env; ensure_venv
   export DATABASE_URL="sqlite:///./dev.db" PYTHONPATH="$ROOT/src"
   alembic upgrade head
+  python3 -m can_analyzer.worker &
+  trap "kill $!" EXIT
   uvicorn can_analyzer.main:app --reload --port 8003
 }
 cmd_test() {

@@ -53,11 +53,11 @@ def test_cli_missing_dbc_file_returns_error(tmp_path, capsys):
 
 def test_cli_reports_skipped_lines(tmp_path, sample_dbc_text, capsys):
     (tmp_path / "sample.dbc").write_text(sample_dbc_text)
-    (tmp_path / "log").write_text("(1.0) can0 100#AA\n(2.0) can0 123##1AA\n(3.0) can0 123#R\n")
+    (tmp_path / "log").write_text("(1.0) can0 100#AA\n(2.0) can0 20000080#00\n(3.0) can0 123#R\n")
 
     main(["analyze", "--dbc", str(tmp_path / "sample.dbc"), "--log", str(tmp_path / "log")])
 
-    assert "Lines skipped     : 2 (can_fd 1, remote 1)" in capsys.readouterr().out
+    assert "Lines skipped     : 2 (error_frame 1, remote 1)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("option", ["--window=-1", "--bitrate=0", "--missing-timeout-factor=nan"])

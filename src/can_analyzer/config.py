@@ -17,14 +17,20 @@ class Settings(BaseSettings):
 
     # Nominal bus bitrate used for bus-load calculations unless a run overrides it.
     bus_bitrate_bps: int = Field(default=500_000, gt=0)
+    # Bitrate of the data phase of CAN FD frames that switch to it.
+    bus_data_bitrate_bps: int = Field(default=2_000_000, gt=0)
     # A periodic message is flagged "missing" once its silence exceeds
     # factor * nominal_cycle_time without a new frame.
     missing_msg_timeout_factor: float = Field(default=3.0, gt=1.0)
     # Width of the sliding window used for bus-load time-series samples.
     bus_load_window_s: float = Field(default=1.0, gt=0.0)
-    # Largest accepted DBC or log file. A log is analysed in memory, which takes about
-    # 50 times its size.
-    max_upload_mb: int = Field(default=10, gt=0)
+    # Largest accepted DBC or log file. The worker needs about 15 times the size of a log in
+    # memory.
+    max_upload_mb: int = Field(default=50, gt=0)
+
+    # How often the worker looks for a new run, and the file it touches to show it is alive.
+    worker_poll_interval_s: float = Field(default=1.0, gt=0)
+    worker_heartbeat_file: str = "/tmp/can-analyzer-worker"  # noqa: S108
 
     @field_validator("api_key")
     @classmethod

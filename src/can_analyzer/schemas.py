@@ -50,11 +50,14 @@ class AnalysisRunOut(BaseModel):
     skipped_lines: dict[str, int]
     duration_s: float
     avg_bus_load_pct: float
+    data_bitrate_bps: int
+    error: str | None
     created_at: datetime
     finished_at: datetime | None
 
 
 class RunSummaryOut(BaseModel):
+    status: str
     total_frames: int
     skipped_lines: dict[str, int]
     duration_s: float
@@ -67,7 +70,7 @@ class RunSummaryOut(BaseModel):
 
 class SignalValueOut(BaseModel):
     name: str
-    value: float
+    value: float | None  # null if the frame held NaN or infinity
     unit: str
 
 
@@ -78,6 +81,8 @@ class FrameOut(BaseModel):
     dlc: int
     data_hex: str
     interface: str
+    is_extended: bool
+    is_fd: bool
     message_name: str | None
     decode_status: str
     signals: list[SignalValueOut]
@@ -93,6 +98,7 @@ class FindingOut(BaseModel):
     can_id: int | None
     message_name: str | None
     signal_name: str | None
+    interface: str | None
     description: str
     details: dict
 
@@ -100,6 +106,7 @@ class FindingOut(BaseModel):
 class BusLoadSampleOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    interface: str
     window_start_s: float
     window_end_s: float
     frame_count: int

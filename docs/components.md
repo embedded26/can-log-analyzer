@@ -10,9 +10,11 @@ flowchart LR
     routes --> deps
     routes --> schemas
     routes --> dbc_service
-    routes --> log_parser
-    routes --> fault_detection
     routes --> models
+    worker --> dbc_service
+    worker --> log_parser
+    worker --> fault_detection
+    worker --> models
     fault_detection --> decode_service
     fault_detection --> bus_load
     decode_service --> dbc_service
@@ -33,6 +35,7 @@ flowchart LR
 | `services.bus_load` | Bit-cost model, windowed %-utilisation | - |
 | `services.reporting` | Summary dict, human-readable text report | fault_detection |
 | `cli` | Standalone entry point: DBC + log -> text/JSON report, no DB | dbc_service, log_parser, fault_detection, reporting |
+| `worker` | Takes pending runs from the database, analyses them, stores the results | dbc_service, log_parser, fault_detection, db.models |
 | `api.deps` | API-key check using constant-time comparison | config |
 | `api.routes.*` | HTTP handlers (thin; logic lives in `services`) | services, schemas, db.models |
 | `main` | FastAPI app factory, middleware, error handler | api.routes |
@@ -42,6 +45,6 @@ flowchart LR
 - Decode, parsing and fault-detection logic (`services/`) are pure, database-free
   functions over dataclasses, so they are usable from both the CLI and the API and are
   fully unit-testable.
-- I/O (file reading, DB persistence) stays in `cli.py` and `api/routes/*`.
+- I/O (file reading, DB persistence) stays in `cli.py`, `worker.py` and `api/routes/*`.
 - Route handlers stay thin: validation in `schemas`, logic in `services`.
 - No module imports from `api` except `main`.

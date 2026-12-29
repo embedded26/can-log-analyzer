@@ -14,6 +14,7 @@ flowchart TB
 |---|---|---|
 | Unit | `test_log_parser.py`, `test_dbc_service.py`, `test_decode_service.py`, `test_fault_detection.py`, `test_bus_load.py` | candump/CSV parsing and error cases, DBC parsing errors, decode status (decoded/unknown_id/dlc_mismatch), every fault category against the synthetic log, bit-cost model, standard vs. extended frame overhead |
 | CLI | `test_cli.py` | Text and JSON report output, exit codes, missing-file error handling |
+| Worker | `test_worker.py` | Order of runs, recovery after a killed worker, planned stop, lost database, two workers at once (PostgreSQL) |
 | Integration | `test_api.py` | Auth, DBC upload/validation, full run ingestion pipeline, filtered findings/messages queries, 404 handling |
 
 ## Running

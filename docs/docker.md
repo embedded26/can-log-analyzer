@@ -32,9 +32,7 @@ or executes any other given command (role `migrate` or arbitrary args).
 |---|---|---|---|
 | db | postgres:16-alpine | - | `pg_isready` |
 | api | local build | 8003 | `/health/live` |
-
-There is no separate worker process: the API ingests and analyses a log synchronously
-within the request that uploads it.
+| worker | local build | - | was active in the last 5 minutes |
 
 ## Environment variables
 
@@ -47,7 +45,11 @@ within the request that uploads it.
 | `POSTGRES_USER/PASSWORD/DB` | - | Database credentials |
 | `DATABASE_URL` | built in compose | SQLAlchemy URL |
 | `BUS_BITRATE_BPS` | 500000 | Default nominal bus bitrate for bus-load calculations |
-| `MAX_UPLOAD_MB` | 10 | Largest accepted DBC or log file; analysing a log takes about 50 times its size in memory |
+| `BUS_DATA_BITRATE_BPS` | 2000000 | Default bitrate of the CAN FD data phase |
+| `BUS_LOAD_WINDOW_S` | 1.0 | Default width of a bus-load sample |
+| `MAX_UPLOAD_MB` | 50 | Largest accepted DBC or log file; the worker needs about 15 times the size of a log in memory |
+| `WORKER_POLL_INTERVAL_S` | 1.0 | How often the worker looks for a new run |
+| `WORKER_HEARTBEAT_FILE` | /tmp/can-analyzer-worker | File that the worker's health check looks at |
 | `MISSING_MSG_TIMEOUT_FACTOR` | 3.0 | Default silence multiple of nominal period before a message is flagged missing |
 
 `./entry.sh setup` (or `up`) copies `.env.example` to `.env` and replaces placeholder

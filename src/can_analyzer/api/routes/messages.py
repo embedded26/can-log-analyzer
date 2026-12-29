@@ -28,7 +28,7 @@ def list_messages(
         select(Frame)
         .where(Frame.run_id == run_id)
         .options(selectinload(Frame.signals))
-        .order_by(Frame.timestamp_s)
+        .order_by(Frame.timestamp_s, Frame.id)
     )
     if can_id is not None:
         stmt = stmt.where(Frame.can_id == can_id)
@@ -47,10 +47,17 @@ def list_messages(
             dlc=f.dlc,
             data_hex=f.data_hex,
             interface=f.interface,
+            is_extended=f.is_extended,
+            is_fd=f.is_fd,
             message_name=f.message_name,
             decode_status=f.decode_status,
             signals=[
-                SignalValueOut(name=s.signal_name, value=s.value, unit=s.unit) for s in f.signals
+                SignalValueOut(
+                    name=s.signal_name,
+                    value=s.value,
+                    unit=s.unit,
+                )
+                for s in f.signals
             ],
         )
         for f in frames
