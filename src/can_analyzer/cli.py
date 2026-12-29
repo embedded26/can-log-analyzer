@@ -15,7 +15,7 @@ import math
 import sys
 from collections.abc import Callable
 
-from can_analyzer.services.bus_load import TooManyWindowsError
+from can_analyzer.services.bus_load import MIN_WINDOW_S, TooManyWindowsError
 from can_analyzer.services.dbc_service import DbcParseError, load_dbc
 from can_analyzer.services.fault_detection import run_analysis
 from can_analyzer.services.log_parser import LogParseError, parse_log
@@ -30,6 +30,13 @@ def _number_above(minimum: float, convert: Callable[[str], float]) -> Callable[[
         return value
 
     return parse
+
+
+def _window(text: str) -> float:
+    value = float(text)
+    if not MIN_WINDOW_S <= value < math.inf:
+        raise argparse.ArgumentTypeError(f"must be a number of at least {MIN_WINDOW_S:g}")
+    return value
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -55,9 +62,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="data_bitrate",
         help="bitrate of the CAN FD data phase, for frames that switch to it (bps)",
     )
-    analyze.add_argument(
-        "--window", type=_number_above(0, float), default=1.0, help="bus-load window size (s)"
-    )
+    analyze.add_argument("--window", type=_window, default=1.0, help="bus-load window size (s)")
     analyze.add_argument(
         "--missing-timeout-factor",
         type=_number_above(1, float),

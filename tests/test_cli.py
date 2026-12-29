@@ -60,7 +60,10 @@ def test_cli_reports_skipped_lines(tmp_path, sample_dbc_text, capsys):
     assert "Lines skipped     : 2 (error_frame 1, remote 1)" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("option", ["--window=-1", "--bitrate=0", "--missing-timeout-factor=nan"])
+@pytest.mark.parametrize(
+    "option",
+    ["--window=-1", "--window=1e-9", "--window=inf", "--bitrate=0", "--missing-timeout-factor=nan"],
+)
 def test_cli_rejects_impossible_options(option):
     with pytest.raises(SystemExit) as exc:
         main(["analyze", "--dbc", "x", "--log", "y", option])

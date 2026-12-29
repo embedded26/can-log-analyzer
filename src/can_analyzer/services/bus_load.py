@@ -49,6 +49,7 @@ FD_SHORT_CRC_MAX_BYTES = 16
 # Each window becomes a row. This allows 11 days at the default 1 s, and stops a tiny window
 # or one wrong timestamp from asking for billions of them.
 MAX_WINDOWS = 1_000_000
+MIN_WINDOW_S = 0.001  # a single frame at 125 kbit/s takes about as long
 
 
 class TooManyWindowsError(ValueError):
