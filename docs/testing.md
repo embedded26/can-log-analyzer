@@ -51,6 +51,10 @@ external services and run in a few seconds.
 `.github/workflows/ci.yml` runs lint and tests on every push / pull request, uploads
 JUnit and coverage reports, builds the Docker image and validates the compose file.
 
+## Simulated equipment
+
+CI also sends a simulated vehicle log with six kinds of faults to the running service, and expects each to be found.
+
 ## PostgreSQL
 
 The suite uses SQLite by default. CI also runs it on PostgreSQL 16, the deployed database,

@@ -145,6 +145,14 @@ jobs:
           ./entry.sh restore saved.backup
           ready
           test "$(data)" = "$before"
+      - name: Find every fault in a simulated vehicle log
+        run: |
+          docker compose down -v
+          docker compose up -d --wait
+          ./entry.sh seed
+          KEY="$(grep '^API_KEY=' .env | cut -d= -f2)"
+          curl -fsS -H "X-API-Key: $KEY" http://localhost:8003/api/v1/runs/1/summary | tee found.json
+          jq -e '.status == "completed" and (.findings_by_category | keys == ["checksum_fail", "counter_break", "dlc_mismatch", "missing_message", "out_of_range", "unknown_id"])' found.json
       - name: Show the logs
         if: failure()
         run: docker compose logs --tail 60
