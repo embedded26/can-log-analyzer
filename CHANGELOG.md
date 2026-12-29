@@ -7,6 +7,8 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `./entry.sh backup` and `restore`, tested in CI. The command in the documentation could write a
+  damaged file when it was run in a terminal.
 - Logs are analysed by a separate `worker` process. Uploading a large one no longer depends on
   a request that stays open, and a run that was interrupted is started again.
 - CAN FD frames with up to 64 data bytes are decoded, checked and counted in the bus load.
