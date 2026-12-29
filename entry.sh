@@ -125,14 +125,14 @@ cmd_test() {
   PYTHONPATH="$ROOT/src" pytest --cov=src/can_analyzer --cov-report=term-missing \
     --cov-report=xml:reports/coverage.xml --junitxml=reports/junit.xml "$@"
 }
-cmd_lint()   { ensure_venv; ruff check src tests; ruff format --check src tests; mypy; }
+cmd_lint()   { ensure_venv; ruff check src tests scripts; ruff format --check src tests scripts; mypy; }
 cmd_lock() {
   command -v uv >/dev/null || die "uv is required: https://docs.astral.sh/uv/"
   local f; for f in requirements requirements-dev; do
     uv pip compile --quiet --universal --python-version 3.11 --generate-hashes "$f.in" -o "$f.txt" "$@"
   done
 }
-cmd_format() { ensure_venv; ruff check --fix src tests; ruff format src tests; }
+cmd_format() { ensure_venv; ruff check --fix src tests scripts; ruff format src tests scripts; }
 cmd_clean()  {
   $COMPOSE down -v --remove-orphans 2>/dev/null || true
   rm -rf .venv .pytest_cache .ruff_cache reports dev.db
