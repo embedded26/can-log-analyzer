@@ -141,7 +141,7 @@ cmd_clean()  {
 }
 cmd_generate() { ensure_venv; PYTHONPATH="$ROOT/src" python3 scripts/generate_synthetic_log.py "$@"; }
 cmd_analyze()  { ensure_venv; PYTHONPATH="$ROOT/src" python3 -m can_analyzer.cli analyze "$@"; }
-cmd_seed()     { ensure_env; local port key; port="$(grep -E '^API_PORT=' .env | cut -d= -f2)"; key="$(grep -E '^API_KEY=' .env | cut -d= -f2)"; API_URL="http://localhost:${port:-8003}" API_KEY="$key" python3 scripts/seed_demo.py; }
+cmd_seed()     { ensure_env; ensure_venv; local port key; port="$(grep -E '^API_PORT=' .env | cut -d= -f2)"; key="$(grep -E '^API_KEY=' .env | cut -d= -f2)"; API_URL="http://localhost:${port:-8003}" API_KEY="$key" python3 scripts/seed_demo.py; }
 
 main() {
   local cmd="${1:-help}"; shift || true
