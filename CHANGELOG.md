@@ -33,6 +33,7 @@ All notable changes are documented here. The format follows
 - A frame that breaks the length rules is skipped as `malformed`; `can_fd` is no longer a reason.
 
 ### Fixed
+- `./entry.sh setup` repeats an installation that was interrupted, and installs new package versions after an update.
 - `./entry.sh seed` failed when the Python packages were not installed on the machine.
 - The same message on two interfaces of one log no longer looks like counter breaks.
 - NaN and infinity in a floating-point signal are reported as out of range instead of failing

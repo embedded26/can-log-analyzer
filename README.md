@@ -83,7 +83,9 @@ Docker or database required. To use the API instead:
 | `health` | Call the health endpoints |
 | `dev` | Run the API and the worker locally with SQLite |
 | `test` / `lint` / `format` | Quality checks |
-| `clean` | Remove containers, volumes and caches |
+| `backup` / `restore` | Write the database to a file, or replace it with one |
+| `lock` | Update the pinned package versions |
+| `clean` | Remove containers, stored data and caches |
 
 ## Project structure
 
