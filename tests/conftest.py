@@ -1,4 +1,5 @@
 import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 # they never use DATABASE_URL from the caller's environment.
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "sqlite:///./test.db")
 os.environ["API_KEY"] = "test-key-123456"
+os.environ["WORKER_HEARTBEAT_FILE"] = os.path.join(tempfile.mkdtemp(), "worker")
 
 from can_analyzer.config import get_settings  # noqa: E402
 from can_analyzer.db import models  # noqa: E402,F401
@@ -46,6 +48,13 @@ def client():
     with TestClient(create_app()) as c:
         c.headers.update({"X-API-Key": API_KEY})
         yield c
+
+
+@pytest.fixture
+def worker():
+    from can_analyzer.worker import Worker
+
+    return Worker(get_settings())
 
 
 @pytest.fixture

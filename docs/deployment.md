@@ -10,6 +10,7 @@ flowchart LR
     subgraph HOST["Server or workstation"]
         direction TB
         api
+        worker
         db[(PostgreSQL volume)]
     end
     subgraph USERS["Consumers"]
@@ -44,17 +45,21 @@ fact. No component here talks to a live CAN bus.
 ## Backups
 
 ```bash
-docker compose exec db pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB" > backup_$(date +%F).dump
-# restore
-docker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean < backup.dump
+./entry.sh backup                # writes the database to backups/<time>.dump
+./entry.sh restore <file>        # stops the services, loads the file, starts them again
 ```
+
+Run `backup` from cron and copy the files to another machine, together with `.env`: it holds the
+passwords, and the backup does not. `restore` keeps the data it replaces in a second database and says
+how to delete it. If the backup cannot be loaded, the current database stays as it is, and `./entry.sh up` starts the services
+again. CI runs both commands on every change.
 
 ## Upgrades
 
 ```bash
 git pull            # or update the image tag
 ./entry.sh build
-./entry.sh up        # api runs migrations on start
+./entry.sh up        # api runs migrations, then the worker starts
 ./entry.sh health
 ```
 
@@ -65,9 +70,9 @@ the release contained a migration.
 
 | Load | Approach |
 |---|---|
-| Many concurrent uploads | Scale `api` replicas behind the proxy (ingestion is synchronous per request but stateless across requests) |
-| Very large logs (millions of frames) | Move ingestion to a background task/queue instead of handling it inline in the request; the `services/` pipeline is already decoupled from the web layer so this is a routing change, not a rewrite |
-| Long history of runs | Retention job deleting old `analysis_runs` (cascades to frames/signals/findings/bus-load) |
+| Many uploads | Start more workers: `docker compose up -d --scale worker=3` |
+| Very large logs (millions of frames) | Raise `MAX_UPLOAD_MB` and give the worker about 15 times that much memory. It stores roughly 10 000 frames per second |
+| Long history of runs | Retention job that calls `DELETE /api/v1/runs/{id}` for old runs |
 
 ## CI usage (regression gate)
 

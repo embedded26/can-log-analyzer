@@ -40,6 +40,7 @@ and as a REST API/database for building dashboards or regression gates around it
 |---|---|
 | FR-1 | Parse a DBC file (messages, signals, scaling/offset, min/max, cycle time) with `cantools`. |
 | FR-2 | Parse CAN logs in candump/SocketCAN text format and in a simple CSV format, auto-detecting the format. |
+| FR-2a | Accept classic CAN and CAN FD frames (up to 64 data bytes), from one or more interfaces. |
 | FR-3 | Decode raw frames into physical signal values using the DBC definitions. |
 | FR-4 | Detect DLC mismatches: a frame whose length does not match the DBC-defined length for its message. |
 | FR-5 | Detect unknown CAN IDs: frames present in the log but not defined in the DBC. |
@@ -48,7 +49,7 @@ and as a REST API/database for building dashboards or regression gates around it
 | FR-8 | Compute bus-load percentage utilisation over configurable time windows, given a bitrate. |
 | FR-9 | Detect rolling-counter sequence breaks and checksum failures for messages that define a `Counter` and `Checksum` signal. |
 | FR-10 | Provide a CLI (`can-analyzer analyze`) that runs the full pipeline against a DBC+log pair with no database, printing a human-readable or JSON report. |
-| FR-11 | Provide a REST API to upload a DBC, ingest a log, and query decoded messages, findings and bus-load series for a run. |
+| FR-11 | Provide a REST API to upload a DBC, ingest a log, and query decoded messages, findings and bus-load series for a run. Analysis runs in the background. |
 | FR-12 | Provide a synthetic log generator and sample DBC so the whole pipeline is testable without real hardware. |
 
 ## Non-functional requirements
@@ -62,12 +63,13 @@ and as a REST API/database for building dashboards or regression gates around it
 | NFR-5 | JSON structured logs to stdout for log aggregation. |
 | NFR-6 | Liveness and readiness endpoints for orchestration. |
 | NFR-7 | Schema changes are versioned through migrations. |
-| NFR-8 | Analysing a log of a few hundred thousand frames completes in a few seconds on a laptop-class machine. |
+| NFR-8 | Analysing a log of a few hundred thousand frames takes well under a minute on a laptop-class machine. |
+| NFR-9 | A run shows either all of its results or none, and survives a restart of the worker. |
 
 ## Out of scope
 
-Live capture from a physical CAN interface (SocketCAN device access), CAN FD payloads
-longer than 8 bytes, J1939/UDS transport-layer reassembly, and any real OEM-proprietary
+Live capture from a physical CAN interface (SocketCAN device access), CAN XL,
+J1939/UDS transport-layer reassembly, and any real OEM-proprietary
 counter/checksum algorithm (the rolling-counter/checksum scheme implemented here is
 generic and designed for this project). These are listed as extensions in
 [architecture.md](architecture.md#extensions).

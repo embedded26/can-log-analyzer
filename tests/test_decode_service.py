@@ -61,3 +61,14 @@ def test_extended_frame_does_not_match_a_standard_message(sample_dbc_text):
     message = db.get_message_by_name("ENGINE_DATA")
     frame = RawFrame(0.0, message.frame_id, message.length, bytes(message.length), extended=True)
     assert decode_frame(db, frame).status == UNKNOWN_ID
+
+
+def test_can_fd_message_may_be_padded_to_the_next_frame_length():
+    db = load_dbc(
+        'VERSION ""\nBU_: ECU\nBO_ 256 LONG: 10 ECU\n SG_ Last : 72|8@1+ (1,0) [0|255] "" ECU\n'
+    )
+    data = bytes([0] * 9 + [7, 0xCC, 0xCC])
+    result = decode_frame(db, RawFrame(0.0, 256, 12, data, fd=True))
+    assert (result.status, result.signals[0].value) == (DECODED, 7.0)
+    longer = decode_frame(db, RawFrame(0.0, 256, 16, bytes(16), fd=True))
+    assert (longer.status, longer.expected_dlc) == (DLC_MISMATCH, 12)

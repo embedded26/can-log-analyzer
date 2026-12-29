@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from can_analyzer.services.bus_load import average_load_by_interface
 from can_analyzer.services.fault_detection import AnalysisResult
 
 
@@ -32,6 +33,10 @@ def render_text_report(result: AnalysisResult, title: str = "CAN Log Analysis Re
     lines.append(f"Log duration      : {summary['duration_s']:.2f} s")
     lines.append(f"Average bus load  : {summary['avg_bus_load_pct']:.2f} %")
     lines.append(f"Peak bus load     : {summary['peak_bus_load_pct']:.2f} %")
+    by_interface = average_load_by_interface(result.bus_load)
+    if len(by_interface) > 1:
+        loads = ", ".join(f"{name} {load:.2f} %" for name, load in by_interface.items())
+        lines.append(f"Average per bus   : {loads}")
     lines.append(f"Total findings    : {summary['finding_count']}")
     lines.append("")
 

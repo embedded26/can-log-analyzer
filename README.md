@@ -23,13 +23,14 @@ patterns.
 - Parses **DBC** files with `cantools` and decodes raw frames into scaled, named signal
   values with their physical units.
 - Parses **candump/SocketCAN** text logs and a simple **CSV** format, auto-detecting
-  which one it is reading.
+  which one it is reading. **CAN FD** frames with up to 64 bytes are supported.
 - Detects **DLC mismatches**, **unknown CAN IDs**, **out-of-range signals**, **missing/
   timed-out periodic messages** (from the DBC's `GenMsgCycleTime`), **rolling-counter
   sequence breaks** and **checksum failures** (generic scheme, see
   [ADR-0003](docs/adr/0003-generic-counter-checksum-scheme.md)).
 - Computes **bus-load %-utilisation** over configurable time windows for a given
-  bitrate.
+  bitrate, separately for each interface in the log.
+- Analyses large logs in a **background worker**, so an upload returns at once.
 - Ships a **synthetic DBC + log generator** so the whole pipeline is testable without
   real hardware, deliberately injecting one of every fault.
 - Works as a **CLI** (no database needed) or as a **REST API** backed by PostgreSQL
@@ -39,9 +40,12 @@ patterns.
 flowchart LR
     DBC[DBC file] --> ENGINE[Decode + fault-detection engine]
     LOG[candump / CSV log] --> ENGINE
+    DBC --> API[REST API]
+    LOG --> API
     ENGINE --> CLI[CLI report]
-    ENGINE --> API[REST API]
     API --> DB[(PostgreSQL)]
+    DB --> WORKER[Background worker]
+    WORKER --> ENGINE
 ```
 
 ## Quick start
@@ -77,7 +81,7 @@ Docker or database required. To use the API instead:
 | `analyze` | Run the CLI directly against a log+DBC pair (no DB/API needed) |
 | `seed` | Upload the demo DBC + log through the running API |
 | `health` | Call the health endpoints |
-| `dev` | Run the API locally with SQLite and auto-reload |
+| `dev` | Run the API and the worker locally with SQLite |
 | `test` / `lint` / `format` | Quality checks |
 | `clean` | Remove containers, volumes and caches |
 
@@ -89,7 +93,7 @@ Docker or database required. To use the API instead:
 ├── tests/                   Unit, CLI and API tests
 ├── docs/                    Architecture, design, API, operations docs
 ├── scripts/                 Sample DBC, synthetic log generator, demo seeding
-├── docker-compose.yml       db, api
+├── docker-compose.yml       db, api, worker
 ├── Dockerfile               Multi-stage, non-root image with health check
 └── entry.sh                 Single entry point for all workflows
 ```
@@ -101,7 +105,7 @@ database (ER diagram), API, deployment, testing, security and runbook, plus ADRs
 
 ## Tech stack
 
-Python 3.13, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, cantools, Docker, GitHub
+Python 3.15, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, cantools, Docker, GitHub
 Actions, pytest, ruff.
 
 ## License

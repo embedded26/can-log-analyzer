@@ -53,13 +53,15 @@ Run (Docker)
   seed         Upload the demo DBC+log through the running API
 
 Develop (local)
-  dev          Run the API locally with auto-reload (SQLite)
+  dev          Run the API and the worker locally with auto-reload of the API (SQLite)
   test         Run the test suite with coverage
   lint         Run ruff lint, format checks and mypy
   format       Auto-format the code
   lock         Regenerate the pinned requirements*.txt from requirements*.in (needs uv)
 
 Maintenance
+  backup       Write the database to a file (optionally: ./entry.sh backup <file>)
+  restore      Replace the database with a backup: ./entry.sh restore <file>
   clean        Stop the stack and remove volumes, caches and the virtualenv
 EOF
 }
@@ -72,6 +74,38 @@ cmd_restart() { $COMPOSE restart; }
 cmd_logs()    { $COMPOSE logs -f "$@"; }
 cmd_ps()      { $COMPOSE ps; }
 cmd_migrate() { $COMPOSE exec api alembic upgrade head; }
+cmd_backup() {
+  local file; file="${1:-backups/$(date +%Y-%m-%d_%H%M%S).dump}"
+  mkdir -p "$(dirname "$file")"
+  # -T: with a terminal attached, Docker changes bytes of the output and the backup is useless.
+  $COMPOSE exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$file.part"
+  $COMPOSE exec -T db pg_restore --list < "$file.part" > /dev/null || die "The backup cannot be read"
+  mv "$file.part" "$file"
+  log "Backup written to $file"
+}
+# Loads the backup beside the current database and swaps the two only when that has worked.
+cmd_restore() {
+  local file="${1:-}"
+  [[ -f "$file" ]] || die "Usage: ./entry.sh restore <file>"
+  ensure_env
+  $COMPOSE stop
+  $COMPOSE up -d --wait db
+  $COMPOSE exec -T db sh -c '
+    set -eu
+    dropdb -U "$POSTGRES_USER" --if-exists restoring
+    createdb -U "$POSTGRES_USER" restoring
+    pg_restore -U "$POSTGRES_USER" -d restoring --exit-on-error --no-owner' < "$file"
+  local kept; kept="before_restore_$(date +%Y%m%d_%H%M%S)"
+  $COMPOSE exec -T -e KEPT="$kept" db sh -c '
+    set -eu
+    psql -U "$POSTGRES_USER" -d restoring -v ON_ERROR_STOP=1 -qc "SELECT 1 FROM alembic_version" > /dev/null
+    psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -q \
+      -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO $KEPT" \
+      -c "ALTER DATABASE restoring RENAME TO \"$POSTGRES_DB\""'
+  $COMPOSE up -d   # the api applies newer migrations, if there are any
+  log "Restored. The previous data is still in database $kept. When you no longer need it:"
+  log "  docker compose exec db sh -c 'dropdb -U \"\$POSTGRES_USER\" $kept'"
+}
 cmd_health()  {
   local port; port="$(grep -E '^API_PORT=' .env 2>/dev/null | cut -d= -f2)"; port="${port:-8003}"
   curl -fsS "http://localhost:$port/health/live" && echo
@@ -81,6 +115,8 @@ cmd_dev() {
   ensure_env; ensure_venv
   export DATABASE_URL="sqlite:///./dev.db" PYTHONPATH="$ROOT/src"
   alembic upgrade head
+  python3 -m can_analyzer.worker &
+  trap "kill $!" EXIT
   uvicorn can_analyzer.main:app --reload --port 8003
 }
 cmd_test() {
@@ -105,7 +141,7 @@ cmd_clean()  {
 }
 cmd_generate() { ensure_venv; PYTHONPATH="$ROOT/src" python3 scripts/generate_synthetic_log.py "$@"; }
 cmd_analyze()  { ensure_venv; PYTHONPATH="$ROOT/src" python3 -m can_analyzer.cli analyze "$@"; }
-cmd_seed()     { ensure_env; local port key; port="$(grep -E '^API_PORT=' .env | cut -d= -f2)"; key="$(grep -E '^API_KEY=' .env | cut -d= -f2)"; API_URL="http://localhost:${port:-8003}" API_KEY="$key" python3 scripts/seed_demo.py; }
+cmd_seed()     { ensure_env; ensure_venv; local port key; port="$(grep -E '^API_PORT=' .env | cut -d= -f2)"; key="$(grep -E '^API_KEY=' .env | cut -d= -f2)"; API_URL="http://localhost:${port:-8003}" API_KEY="$key" python3 scripts/seed_demo.py; }
 
 main() {
   local cmd="${1:-help}"; shift || true

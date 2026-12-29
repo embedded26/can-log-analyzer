@@ -10,6 +10,7 @@ import json
 import mimetypes
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -49,6 +50,12 @@ def _multipart_request(url: str, fields: dict[str, str], files: dict[str, tuple[
         raise
 
 
+def _get(url: str):
+    req = urllib.request.Request(url, headers={"X-API-Key": API_KEY})
+    with urllib.request.urlopen(req) as resp:
+        return json.loads(resp.read())
+
+
 def main() -> None:
     dbc_bytes = (HERE / "sample_vehicle.dbc").read_bytes()
     print(f"Uploading DBC to {API_URL} ...")
@@ -75,6 +82,11 @@ def main() -> None:
         fields={"dbc_id": str(dbc["id"]), "name": "seed demo run", "log_format": "candump"},
         files={"log_file": ("demo.candump.log", log_path.read_bytes())},
     )
+    while run["status"] in ("pending", "running"):
+        time.sleep(1)
+        run = _get(f"{API_URL}/api/v1/runs/{run['id']}")
+    if run["status"] != "completed":
+        sys.exit(f"analysis failed: {run['error']}")
     print(f"  run id={run['id']} frames={run['total_frames']} status={run['status']}")
     print(f"\nSummary:   {API_URL}/api/v1/runs/{run['id']}/summary")
     print(f"Findings:  {API_URL}/api/v1/runs/{run['id']}/findings")

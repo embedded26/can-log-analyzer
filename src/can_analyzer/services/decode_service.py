@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from cantools.database.can import Database
 
 from can_analyzer.services.dbc_service import message_by_frame_id
-from can_analyzer.services.log_parser import RawFrame
+from can_analyzer.services.log_parser import RawFrame, fd_length
 
 DECODED = "decoded"
 UNKNOWN_ID = "unknown_id"
@@ -24,6 +25,8 @@ class DecodedSignal:
 
     @property
     def out_of_range(self) -> bool:
+        if not math.isfinite(self.value):  # a floating-point signal can hold NaN or infinity
+            return True
         if self.minimum is not None and self.value < self.minimum:
             return True
         return self.maximum is not None and self.value > self.maximum
@@ -42,7 +45,9 @@ def decode_frame(db: Database, frame: RawFrame) -> DecodeResult:
     if message is None:
         return DecodeResult(status=UNKNOWN_ID)
 
-    status = DECODED if frame.dlc == message.length else DLC_MISMATCH
+    # CAN FD has no 9-byte frame, for example, so such a message is sent padded to 12 bytes.
+    expected_dlc = fd_length(message.length) if frame.fd else message.length
+    status = DECODED if frame.dlc == expected_dlc else DLC_MISMATCH
     signals: list[DecodedSignal] = []
     try:
         decoded = message.decode(
@@ -71,6 +76,6 @@ def decode_frame(db: Database, frame: RawFrame) -> DecodeResult:
     return DecodeResult(
         status=status,
         message_name=message.name,
-        expected_dlc=message.length,
+        expected_dlc=expected_dlc,
         signals=signals,
     )

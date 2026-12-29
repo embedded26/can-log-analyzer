@@ -13,6 +13,9 @@ def read_text_upload(upload: UploadFile, what: str) -> str:
             status.HTTP_413_CONTENT_TOO_LARGE, f"{what} is larger than {limit_mb} MB"
         )
     try:
-        return upload.file.read().decode("utf-8")
+        text = upload.file.read().decode("utf-8")
     except UnicodeDecodeError:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{what} must be UTF-8 text") from None
+    if "\0" in text:  # valid UTF-8, but PostgreSQL cannot store it
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{what} must be a text file")
+    return text

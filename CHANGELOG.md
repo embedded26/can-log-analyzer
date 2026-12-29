@@ -6,6 +6,33 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `./entry.sh backup` and `restore`, tested in CI. The command in the documentation could write a
+  damaged file when it was run in a terminal.
+- Logs are analysed by a separate `worker` process. Uploading a large one no longer depends on
+  a request that stays open, and a run that was interrupted is started again.
+- CAN FD frames with up to 64 data bytes are decoded, checked and counted in the bus load.
+  `BUS_DATA_BITRATE_BPS` and `data_bitrate_bps` set the bit rate of their data phase.
+- `DELETE /api/v1/runs/{id}`, and `limit` and `offset` for the list of runs.
+- Findings, frames and bus-load samples name their interface; frames show `is_extended`, `is_fd`.
+
+### Changed
+- The image and CI use Python 3.15.
+- `POST /api/v1/runs` returns 202 with a `pending` run. Poll the run until it is `completed` or
+  `failed`. A log that cannot be analysed is a failed run with an `error`, not a 400.
+- Bus load is computed for each interface, and the average is that of the busiest one.
+- `MAX_UPLOAD_MB` is 50 by default. Analysis needs about a third of the memory it needed.
+- A frame that breaks the length rules is skipped as `malformed`; `can_fd` is no longer a reason.
+
+### Fixed
+- `./entry.sh seed` failed when the Python packages were not installed on the machine.
+- The same message on two interfaces of one log no longer looks like counter breaks.
+- NaN and infinity in a floating-point signal are reported as out of range instead of failing
+  the run.
+- Reading the signals of a page of frames, and deleting a run, no longer scans all signals.
+- Ids of frames and signal values are 64-bit.
+- A file with NUL characters gives a 400 instead of a 500.
+
 ## [0.1.0] - 2026-12-28
 First tagged release.
 

@@ -19,6 +19,6 @@ def get_bus_load(run_id: int, db: Session = Depends(get_db)):
     stmt = (
         select(BusLoadWindow)
         .where(BusLoadWindow.run_id == run_id)
-        .order_by(BusLoadWindow.window_start_s)
+        .order_by(BusLoadWindow.window_start_s, BusLoadWindow.interface)
     )
     return db.scalars(stmt).all()

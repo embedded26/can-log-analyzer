@@ -11,7 +11,7 @@ surface is untrusted file parsing, not a live network protocol.
 | Tampering | Modified DBC/log content causing wrong findings | Content is stored verbatim and re-parsed deterministically; unusable lines are skipped and counted, never repaired |
 | Repudiation | Unknown who uploaded a given run | Request log with request id, method, path, status |
 | Information disclosure | Stack traces leak internals | Generic 500 body; details only in server logs |
-| Denial of service | Very large log upload, or a crafted DBC that explodes parsing | `cantools` parse errors are caught and turned into 400s; uploads over `MAX_UPLOAD_MB` get a 413; the number of bus-load windows is capped; findings/messages queries are paginated (`limit`/`offset`) |
+| Denial of service | Very large log upload, or a crafted DBC that explodes parsing | `cantools` parse errors are caught and turned into 400s; uploads over `MAX_UPLOAD_MB` get a 413; logs are analysed outside the request, and a log that keeps killing the worker is given up after 3 attempts; the number of bus-load windows is capped; findings/messages queries are paginated (`limit`/`offset`) |
 | Elevation of privilege | n/a | The analyzer never writes to a CAN bus or any external system; it only reads uploaded files |
 
 ## Built-in controls

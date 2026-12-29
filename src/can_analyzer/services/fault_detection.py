@@ -15,10 +15,15 @@ A frame fails checksum validation when the transmitted checksum byte does not
 match that computation. A frame fails the counter check when its counter
 value is not exactly one more than the previous frame of the same message,
 modulo 16.
+
+A log can hold several buses, and a gateway may repeat a message on more than one of them, so
+counters and silence are tracked per interface.
 """
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from cantools.database.can import Database, Message
@@ -58,6 +63,8 @@ class FrameRecord:
     interface: str
     message_name: str | None
     decode_status: str
+    is_extended: bool = False
+    is_fd: bool = False
     signals: list[SignalRecord] = field(default_factory=list)
 
 
@@ -70,6 +77,7 @@ class FindingRecord:
     can_id: int | None = None
     message_name: str | None = None
     signal_name: str | None = None
+    interface: str | None = None
     details: dict = field(default_factory=dict)
 
 
@@ -118,8 +126,18 @@ def run_analysis(
     bitrate_bps: int,
     missing_timeout_factor: float = 3.0,
     window_s: float = 1.0,
+    data_bitrate_bps: int | None = None,
+    on_frame: Callable[[FrameRecord], None] | None = None,
 ) -> AnalysisResult:
+    """Decode the frames, which must be in time order, and check them.
+
+    on_frame receives each decoded frame, and the result then has none. That keeps memory
+    flat for a long log.
+    """
+    # First, because it refuses a log with an absurd time span.
+    bus_load = compute_bus_load(frames, bitrate_bps, window_s, data_bitrate_bps)
     frame_records: list[FrameRecord] = []
+    keep = on_frame or frame_records.append
     findings: list[FindingRecord] = []
 
     counter_checksum_configs: dict[str, _CounterChecksumConfig] = {}
@@ -132,8 +150,8 @@ def run_analysis(
         if cycle_ms:
             nominal_period_s[message.name] = cycle_ms / 1000.0
 
-    last_seen_s: dict[str, float] = {}
-    last_counter: dict[str, int] = {}
+    last_seen_s: dict[tuple[str, str], float] = {}
+    last_counter: dict[tuple[str, str], int] = {}
 
     for frame in frames:
         result = decode_frame(db, frame)
@@ -145,9 +163,11 @@ def run_analysis(
             interface=frame.interface,
             message_name=result.message_name,
             decode_status=result.status,
+            is_extended=frame.is_extended_id,
+            is_fd=frame.fd,
             signals=[SignalRecord(name=s.name, value=s.value, unit=s.unit) for s in result.signals],
         )
-        frame_records.append(record)
+        keep(record)
 
         if result.status == UNKNOWN_ID:
             findings.append(
@@ -156,6 +176,7 @@ def run_analysis(
                     severity=SEVERITY_INFO,
                     category=CAT_UNKNOWN_ID,
                     can_id=frame.can_id,
+                    interface=frame.interface,
                     description=f"frame with CAN ID 0x{frame.can_id:X} is not defined in the DBC",
                     details={"dlc": frame.dlc, "data_hex": frame.data_hex},
                 )
@@ -169,6 +190,7 @@ def run_analysis(
                     severity=SEVERITY_WARNING,
                     category=CAT_DLC_MISMATCH,
                     can_id=frame.can_id,
+                    interface=frame.interface,
                     message_name=result.message_name,
                     description=(
                         f"{result.message_name} (0x{frame.can_id:X}) frame has DLC "
@@ -186,6 +208,7 @@ def run_analysis(
                         severity=SEVERITY_CRITICAL,
                         category=CAT_OUT_OF_RANGE,
                         can_id=frame.can_id,
+                        interface=frame.interface,
                         message_name=result.message_name,
                         signal_name=sig.name,
                         description=(
@@ -193,7 +216,7 @@ def run_analysis(
                             f"outside the DBC-defined range [{sig.minimum}, {sig.maximum}]"
                         ),
                         details={
-                            "value": sig.value,
+                            "value": sig.value if math.isfinite(sig.value) else str(sig.value),
                             "minimum": sig.minimum,
                             "maximum": sig.maximum,
                         },
@@ -202,6 +225,7 @@ def run_analysis(
 
         message_name = result.message_name
         assert message_name is not None  # status is decoded/dlc_mismatch here
+        key = (frame.interface, message_name)
 
         cfg = counter_checksum_configs.get(message_name)
         if cfg is not None:
@@ -209,9 +233,9 @@ def run_analysis(
             counter_val = signal_values.get(cfg.counter_signal)
             checksum_val = signal_values.get(cfg.checksum_signal)
 
-            if counter_val is not None:
+            if counter_val is not None and math.isfinite(counter_val):
                 counter_int = int(round(counter_val))
-                prev = last_counter.get(message_name)
+                prev = last_counter.get(key)
                 if prev is not None and counter_int != (prev + 1) % 16:
                     findings.append(
                         FindingRecord(
@@ -219,6 +243,7 @@ def run_analysis(
                             severity=SEVERITY_WARNING,
                             category=CAT_COUNTER_BREAK,
                             can_id=frame.can_id,
+                            interface=frame.interface,
                             message_name=message_name,
                             signal_name=cfg.counter_signal,
                             description=(
@@ -228,9 +253,13 @@ def run_analysis(
                             details={"previous": prev, "actual": counter_int},
                         )
                     )
-                last_counter[message_name] = counter_int
+                last_counter[key] = counter_int
 
-            if checksum_val is not None and len(frame.data) > cfg.checksum_byte_idx:
+            if (
+                checksum_val is not None
+                and math.isfinite(checksum_val)
+                and len(frame.data) > cfg.checksum_byte_idx
+            ):
                 expected = compute_checksum(frame.data, cfg.checksum_byte_idx)
                 actual = int(round(checksum_val))
                 if actual != expected:
@@ -240,6 +269,7 @@ def run_analysis(
                             severity=SEVERITY_CRITICAL,
                             category=CAT_CHECKSUM_FAIL,
                             can_id=frame.can_id,
+                            interface=frame.interface,
                             message_name=message_name,
                             signal_name=cfg.checksum_signal,
                             description=(
@@ -253,7 +283,7 @@ def run_analysis(
         period = nominal_period_s.get(message_name)
         if period is not None:
             timeout_s = period * missing_timeout_factor
-            last = last_seen_s.get(message_name)
+            last = last_seen_s.get(key)
             if last is not None and (frame.timestamp_s - last) > timeout_s:
                 gap = frame.timestamp_s - last
                 findings.append(
@@ -262,6 +292,7 @@ def run_analysis(
                         severity=SEVERITY_CRITICAL,
                         category=CAT_MISSING_MESSAGE,
                         can_id=frame.can_id,
+                        interface=frame.interface,
                         message_name=message_name,
                         description=(
                             f"{message_name} (0x{frame.can_id:X}) went silent for {gap:.2f}s "
@@ -272,14 +303,14 @@ def run_analysis(
                     )
                 )
 
-        last_seen_s[message_name] = frame.timestamp_s
+        last_seen_s[key] = frame.timestamp_s
 
     end_ts = frames[-1].timestamp_s if frames else 0.0
     for name, period in nominal_period_s.items():
         message = db.get_message_by_name(name)
         timeout_s = period * missing_timeout_factor
-        last = last_seen_s.get(name)
-        if last is None:
+        seen = {bus: ts for (bus, seen_name), ts in last_seen_s.items() if seen_name == name}
+        if not seen:
             findings.append(
                 FindingRecord(
                     timestamp_s=end_ts,
@@ -295,25 +326,26 @@ def run_analysis(
                 )
             )
             continue
-        gap = end_ts - last
-        if gap > timeout_s:
-            findings.append(
-                FindingRecord(
-                    timestamp_s=end_ts,
-                    severity=SEVERITY_CRITICAL,
-                    category=CAT_MISSING_MESSAGE,
-                    can_id=message.frame_id,
-                    message_name=name,
-                    description=(
-                        f"{name} (0x{message.frame_id:X}) went silent for {gap:.2f}s, "
-                        f"exceeding the {timeout_s:.2f}s timeout "
-                        f"({missing_timeout_factor:g} x {period:g}s nominal period)"
-                    ),
-                    details={"gap_s": gap, "timeout_s": timeout_s, "nominal_period_s": period},
+        for bus, last in seen.items():
+            gap = end_ts - last
+            if gap > timeout_s:
+                findings.append(
+                    FindingRecord(
+                        timestamp_s=end_ts,
+                        severity=SEVERITY_CRITICAL,
+                        category=CAT_MISSING_MESSAGE,
+                        can_id=message.frame_id,
+                        interface=bus,
+                        message_name=name,
+                        description=(
+                            f"{name} (0x{message.frame_id:X}) went silent for {gap:.2f}s, "
+                            f"exceeding the {timeout_s:.2f}s timeout "
+                            f"({missing_timeout_factor:g} x {period:g}s nominal period)"
+                        ),
+                        details={"gap_s": gap, "timeout_s": timeout_s, "nominal_period_s": period},
+                    )
                 )
-            )
 
-    bus_load = compute_bus_load(frames, bitrate_bps, window_s)
     findings.sort(key=lambda f: f.timestamp_s)
 
     return AnalysisResult(

@@ -7,7 +7,7 @@ from can_analyzer.db.base import Base
 from can_analyzer.db import models  # noqa: F401  (register models)
 
 config = context.config
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 

@@ -52,12 +52,14 @@ def test_parse_csv_without_header():
 @pytest.mark.parametrize(
     ("line", "reason"),
     [
-        ("(1.0) can0 123##1112233", "can_fd"),
+        ("(1.0) can0 123##", "malformed"),
+        ("(1.0) can0 123##1" + "00" * 9, "malformed"),  # CAN FD has no 9-byte frame
+        ("(1.0) can0 123##1" + "00" * 65, "malformed"),
         ("(1.0) can0 123#R", "remote"),
         ("(1.0) can0 123#R8", "remote"),
         ("(1.0) can0 20000080#0000000000000000", "error_frame"),
         ("(1.0) can0 123#ABC", "malformed"),
-        ("(1.0) can0 123#112233445566778899", "can_fd"),
+        ("(1.0) can0 123#112233445566778899", "malformed"),
         ("(1.0) can0 FFFFFFFF#11", "error_frame"),
         ("(1.0) can0 4000", "malformed"),
         ("-- marker --", "malformed"),
@@ -79,7 +81,9 @@ def test_other_candump_lines_are_skipped_and_counted(line, reason):
         ("0.1,-5,1,00", "malformed"),
         ("0.1,0x123,-1,00", "malformed"),
         ('0.1,"0x12', "malformed"),
-        ("0.1,0x123,12,001122334455667788990011", "can_fd"),
+        ("0.1,0x123,13,001122334455667788990011", "malformed"),
+        ("0.1,0x123,12,0011", "malformed"),
+        ("0.1,0x123,9,001122334455667788", "malformed"),
     ],
 )
 def test_bad_csv_rows_are_skipped_and_counted(line, reason):
@@ -89,8 +93,8 @@ def test_bad_csv_rows_are_skipped_and_counted(line, reason):
 
 
 def test_log_without_any_usable_frame_names_the_first_problem():
-    with pytest.raises(LogParseError, match="CAN FD frame"):
-        parse_log("(1.0) can0 123##1112233\n(2.0) can0 123#R\n")
+    with pytest.raises(LogParseError, match="error frame"):
+        parse_log("(1.0) can0 20000080#00\n(2.0) can0 123#R\n")
 
 
 def test_eight_digit_id_is_extended_even_if_its_value_is_low():
@@ -120,3 +124,23 @@ def test_parse_log_sorts_by_timestamp():
     text = "(2.0) can0 100#AA\n(1.0) can0 101#BB\n"
     frames = parse_log(text, fmt="auto").frames
     assert [f.timestamp_s for f in frames] == [1.0, 2.0]
+
+
+def test_candump_can_fd_frames():
+    payload = "AB" * 64
+    fast, plain, empty = parse_log(
+        f"(1.0) can0 123##1{payload}\n(2.0) can0 00000123##0{payload}\n(3.0) can0 123##0\n"
+    ).frames
+    assert (fast.fd, fast.bit_rate_switch, fast.dlc) == (True, True, 64)
+    assert (plain.fd, plain.bit_rate_switch, plain.is_extended_id) == (True, False, True)
+    assert (empty.fd, empty.dlc) == (True, 0)
+
+
+@pytest.mark.parametrize("dlc", [12, 9], ids=["length in bytes", "DLC code"])
+def test_csv_can_fd_row(dlc):
+    frame = parse_log(f"0.1,0x123,{dlc},{'11' * 12}\n", fmt="csv").frames[0]
+    assert (frame.fd, frame.dlc, len(frame.data)) == (True, 12, 12)
+
+
+def test_windows_line_ends_and_missing_header():
+    assert len(parse_log("\r\n1.0,0x100,1,AA\r\n2.0,0x100,1,AA\r\n", fmt="csv").frames) == 2

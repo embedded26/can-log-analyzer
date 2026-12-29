@@ -24,7 +24,7 @@ def list_findings(
     if db.get(AnalysisRun, run_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "analysis run not found")
 
-    stmt = select(Finding).where(Finding.run_id == run_id).order_by(Finding.timestamp_s)
+    stmt = select(Finding).where(Finding.run_id == run_id).order_by(Finding.timestamp_s, Finding.id)
     if severity is not None:
         stmt = stmt.where(Finding.severity == severity)
     if category is not None:
