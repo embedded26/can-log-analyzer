@@ -1,19 +1,21 @@
 """FastAPI application factory."""
 
 import logging
+import re
 import time
 import uuid
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from can_analyzer import __version__
+from can_analyzer import __version__, metrics
 from can_analyzer.api.deps import require_api_key
 from can_analyzer.api.routes import busload, dbc, findings, health, messages, runs
 from can_analyzer.config import get_settings
 from can_analyzer.logging_config import configure_logging, log_extra
 
 log = logging.getLogger("can_analyzer.api")
+REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 def create_app() -> FastAPI:
@@ -27,21 +29,28 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def request_log(request: Request, call_next):
-        request_id = request.headers.get("X-Request-ID", uuid.uuid4().hex)
+        sent_id = request.headers.get("X-Request-ID", "")
+        request_id = sent_id if REQUEST_ID.fullmatch(sent_id) else uuid.uuid4().hex
         start = time.perf_counter()
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id
-        log.info(
-            "request",
-            extra=log_extra(
-                method=request.method,
-                path=request.url.path,
-                status=response.status_code,
-                ms=round((time.perf_counter() - start) * 1000, 2),
-                request_id=request_id,
-            ),
-        )
-        return response
+        status = 500  # stays if the request handler crashes
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            seconds = time.perf_counter() - start
+            metrics.observe(request, status, seconds)
+            log.info(
+                "request",
+                extra=log_extra(
+                    method=request.method,
+                    path=request.url.path,
+                    status=status,
+                    ms=round(seconds * 1000, 2),
+                    request_id=request_id,
+                ),
+            )
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception):
@@ -50,6 +59,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     secured = [Depends(require_api_key)]
+    app.include_router(metrics.router, dependencies=secured)
     app.include_router(dbc.router, dependencies=secured)
     app.include_router(runs.router, dependencies=secured)
     app.include_router(messages.router, dependencies=secured)

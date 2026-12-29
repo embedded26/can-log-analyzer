@@ -13,6 +13,7 @@ Health endpoints are public. A missing or wrong key returns `401`.
 |---|---|---|
 | GET | `/health/live` | Process is running |
 | GET | `/health/ready` | Database reachable (503 otherwise) |
+| GET | `/metrics` | Request counts, durations and process figures in the Prometheus format; needs the API key |
 | GET | `/api/v1/dbc` | List uploaded DBC files |
 | POST | `/api/v1/dbc` | Upload a DBC file (multipart `file`) |
 | GET | `/api/v1/dbc/{id}` | Get a DBC file with its full message/signal catalogue |

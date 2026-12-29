@@ -7,3 +7,4 @@ pydantic-settings>=2.2
 psycopg[binary]>=3.3.11
 cantools>=39.0
 python-multipart>=0.0.9
+prometheus-client>=0.22

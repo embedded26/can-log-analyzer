@@ -7,6 +7,10 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `/metrics` in the Prometheus format, with the API key. Requests that crash are now logged and counted.
+- CI scans the image for known vulnerabilities, checks the code for security mistakes and fails if test
+  coverage drops. A release needs matching versions and a changelog section, and its image has a
+  parts list (SBOM) and a build record.
 - `./entry.sh backup` and `restore`, tested in CI. The command in the documentation could write a
   damaged file when it was run in a terminal.
 - Logs are analysed by a separate `worker` process. Uploading a large one no longer depends on
@@ -17,6 +21,8 @@ All notable changes are documented here. The format follows
 - Findings, frames and bus-load samples name their interface; frames show `is_extended`, `is_fd`.
 
 ### Changed
+- Containers of this project run without extra Linux rights, and their logs are limited to 50 MB each.
+- `X-Request-ID` is kept only if it has at most 64 letters, digits, dots, dashes or underscores.
 - The image and CI use Python 3.15.
 - `POST /api/v1/runs` returns 202 with a `pending` run. Poll the run until it is `completed` or
   `failed`. A log that cannot be analysed is a failed run with an `error`, not a 400.
