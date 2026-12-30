@@ -21,6 +21,9 @@ All notable changes are documented here. The format follows
   `BUS_DATA_BITRATE_BPS` and `data_bitrate_bps` set the bit rate of their data phase.
 - `DELETE /api/v1/runs/{id}`, and `limit` and `offset` for the list of runs.
 - Findings, frames and bus-load samples name their interface; frames show `is_extended`, `is_fd`.
+- A release workflow that builds and signs everything for a tag and leaves a draft, which a person reads and publishes. It can be rehearsed.
+- CodeQL and a check of new dependencies on every pull request.
+- Issue forms, and release notes in `docs/releases/`.
 
 ### Changed
 - Containers of this project run without extra Linux rights, and their logs are limited to 50 MB each.
