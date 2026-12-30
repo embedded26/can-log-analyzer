@@ -40,7 +40,7 @@ fact. No component here talks to a live CAN bus.
 ## Images and releases
 
 - CI builds the image on every push and validates the compose file.
-- Tagging `vX.Y.Z` publishes `ghcr.io/<owner>/can-log-analyzer:X.Y.Z`.
+- The `Release` workflow, started with a version, publishes `ghcr.io/<owner>/can-log-analyzer:vX.Y.Z`.
 
 ## Backups
 
