@@ -1,6 +1,6 @@
 [project]
 name = "can-log-analyzer"
-version = "0.1.0"
+version = "3.0.0"
 description = "DBC-based CAN bus log decoder and fault analyzer with a FastAPI backend and CLI"
 readme = "README.md"
 requires-python = ">=3.11"
