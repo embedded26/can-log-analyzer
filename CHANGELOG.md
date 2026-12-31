@@ -4,6 +4,11 @@ All notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- `entry.sh` and the container start in a clone on Windows. Git changed the line endings of the scripts.
+
 ## [3.0.0] - 2026-12-30
 
 ### Added
